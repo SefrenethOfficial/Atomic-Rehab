@@ -303,10 +303,10 @@ const W={pistol:{name:'9MM PISTOL',mag:15,size:15,res:45,cd:.16,dmg:28,owned:tru
 const ORDER=['pistol','deagle','arc'];
 let cur='pistol',fireCd=0,reloadT=0,recoil=0,bobT=0;
 // viewmodel: own scene + camera, drawn over the world after a depth clear
-const vmScene=new THREE.Scene(),vmCam=new THREE.PerspectiveCamera(72,innerWidth/innerHeight,.01,10);
+const vmScene=new THREE.Scene(),vmCam=new THREE.PerspectiveCamera(60,innerWidth/innerHeight,.01,10);
 vmScene.add(new THREE.HemisphereLight(0xe8dfbd,0x3b3326,1.5));{const d=new THREE.DirectionalLight(0xffdcaa,1.8);d.position.set(2,4,1);vmScene.add(d)}
 const vmRoot=new THREE.Group();vmScene.add(vmRoot);vmRoot.visible=false;
-const rigs={};const VMPOS=new THREE.Vector3(.12,-.15,-.31),VMROT=new THREE.Euler(.04,.12,0);
+const rigs={};const VMPOS=new THREE.Vector3(.17,-.12,-.3),VMROT=new THREE.Euler(0,.2,0);
 const flash=new THREE.PointLight(0xffc070,0,3);vmScene.add(flash);
 const flashQuad=new THREE.Mesh(new THREE.PlaneGeometry(.12,.12),new THREE.MeshBasicMaterial({color:0xffd27a,transparent:true,opacity:0,depthWrite:false,side:THREE.DoubleSide}));vmScene.add(flashQuad);
 const V3=(x,y,z)=>new THREE.Vector3(x,y,z);
@@ -343,7 +343,9 @@ function makeRig(gun,gloves){const rig=new THREE.Group(),n=normGun(gun.obj,gun);
   // right hand wraps the grip; left hand cups underneath (teacup grip)
   orient(h.right,[V3(-1,0,0),V3(0,-1,0),V3(0,0,1)],[V3(1,0,0),V3(0,0,-1),V3(0,1,0)],new THREE.Euler(-.7,0,0));h.right.position.set(.025,.02,.06);
   orient(h.left,[V3(1,0,0),V3(0,-1,0),V3(0,0,1)],[V3(0,-1,0),V3(1,0,0),V3(0,0,-1)],new THREE.Euler(0,.8,0));h.left.position.set(0,-.055,.02);
-  rig.add(h.right,h.left);rig.position.copy(VMPOS);rig.rotation.copy(VMROT);forearm(rig,h.right,[.1,-.5,.3]);forearm(rig,h.left,[-.16,-.52,.3]);
+  // swing the right hand round the grip so the forearm comes in from the right, not from under the camera
+  {const q=new THREE.Quaternion().setFromAxisAngle(V3(0,1,0),.6);h.right.position.applyQuaternion(q);h.right.quaternion.premultiply(q)}
+  rig.add(h.right,h.left);rig.position.copy(VMPOS);rig.rotation.copy(VMROT);forearm(rig,h.right,[.32,-.42,.12]);forearm(rig,h.left,[-.02,-.55,.15]);
   const mz=new THREE.Object3D();mz.position.copy(n.muzzle);rig.add(mz);rig.userData.muzzle=mz;rig.visible=false;vmRoot.add(rig);return rig}
 function arcModel(){const g=new THREE.Group(),dk=M({color:0x6f776f,roughness:.5,metalness:.3}),coil=M({color:0x3df2ff,emissive:0x22d8ff,emissiveIntensity:2});
   const b=(w,h,d,x,y,z,m,rx=0)=>{const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);o.position.set(x,y,z);o.rotation.x=rx;g.add(o)};
