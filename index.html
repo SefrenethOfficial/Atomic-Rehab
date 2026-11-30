@@ -458,7 +458,7 @@ let cur='pistol',fireCd=0,reloadT=0,recoil=0,bobT=0;
 const vmScene=new THREE.Scene(),vmCam=new THREE.PerspectiveCamera(60,innerWidth/innerHeight,.01,10);
 vmScene.add(new THREE.HemisphereLight(0xe8dfbd,0x3b3326,1.5));{const d=new THREE.DirectionalLight(0xffdcaa,1.8);d.position.set(2,4,1);vmScene.add(d)}
 const vmRoot=new THREE.Group();vmScene.add(vmRoot);vmRoot.visible=false;
-const rigs={};const VMPOS=new THREE.Vector3(.17,-.12,-.3),VMROT=new THREE.Euler(0,.2,0);
+const rigs={};const VMPOS=new THREE.Vector3(.11,-.12,-.33),VMROT=new THREE.Euler(.07,.03,0);
 const flash=new THREE.PointLight(0xffc070,0,3);vmScene.add(flash);
 const flashQuad=new THREE.Mesh(new THREE.PlaneGeometry(.12,.12),new THREE.MeshBasicMaterial({color:0xffd27a,transparent:true,opacity:0,depthWrite:false,side:THREE.DoubleSide}));vmScene.add(flashQuad);
 const V3=(x,y,z)=>new THREE.Vector3(x,y,z);
@@ -479,7 +479,7 @@ const fabricTex=tex(128,128,(g,w,h)=>{grain(g,w,h,'#4d5438',.35,5000);for(let y=
 const fabricMat=M({map:fabricTex});
 function forearm(rig,hand,elbow){rig.updateMatrixWorld(true);const cf=cuffInfo(hand),inv=rig.matrixWorld.clone().invert();
   const toRig=v=>v.applyMatrix4(hand.matrixWorld).applyMatrix4(inv);
-  const p0=toRig(cf.c.clone().add(V3(0,-.02,0))),p1=toRig(cf.c.clone().add(V3(0,.05,0))),e=V3(...elbow);
+  const p0=toRig(cf.c.clone().add(V3(0,-.02,0))),p1=toRig(cf.c.clone().add(V3(0,.03,0))),e=V3(...elbow);
   const curve=new THREE.CatmullRomCurve3([p0,p1,p1.clone().lerp(e,.5),e]),TS=24,RS=14;
   const geo=new THREE.TubeGeometry(curve,TS,cf.r*.88,RS,false),pa=geo.attributes.position,t=V3();
   for(let i=0;i<=TS;i++){const c=curve.getPointAt(i/TS),k=1+Math.min(1,i/TS*1.4)*.22;for(let j=0;j<=RS;j++){const n=i*(RS+1)+j;t.fromBufferAttribute(pa,n).sub(c).multiplyScalar(k).add(c);pa.setXYZ(n,t.x,t.y,t.z)}}
@@ -492,12 +492,10 @@ function normGun(obj,{flip=false,len=.2,hide=[]}){obj.traverse(o=>{if(hide.some(
   obj.traverse(o=>{if(o.isMesh)o.frustumCulled=false});
   return {g:inner,muzzle:V3(0,b.max.y-grip.y-sz.y*.18,b.min.z-grip.z)}}
 function makeRig(gun,gloves){const rig=new THREE.Group(),n=normGun(gun.obj,gun);rig.add(n.g);const h=splitGloves(gloves);
-  // right hand wraps the grip; left hand cups underneath (teacup grip)
+  // one hand: right hand wraps the grip, forearm comes up from below
   orient(h.right,[V3(-1,0,0),V3(0,-1,0),V3(0,0,1)],[V3(1,0,0),V3(0,0,-1),V3(0,1,0)],new THREE.Euler(-.7,0,0));h.right.position.set(.025,.02,.06);
-  orient(h.left,[V3(1,0,0),V3(0,-1,0),V3(0,0,1)],[V3(0,-1,0),V3(1,0,0),V3(0,0,-1)],new THREE.Euler(0,.8,0));h.left.position.set(0,-.055,.02);
-  // swing the right hand round the grip so the forearm comes in from the right, not from under the camera
-  {const q=new THREE.Quaternion().setFromAxisAngle(V3(0,1,0),.6);h.right.position.applyQuaternion(q);h.right.quaternion.premultiply(q)}
-  rig.add(h.right,h.left);rig.position.copy(VMPOS);rig.rotation.copy(VMROT);forearm(rig,h.right,[.32,-.42,.12]);forearm(rig,h.left,[-.02,-.55,.15]);
+  {const q=new THREE.Quaternion().setFromAxisAngle(V3(0,1,0),-.05);h.right.position.applyQuaternion(q);h.right.quaternion.premultiply(q)}
+  rig.add(h.right);rig.position.copy(VMPOS);rig.rotation.copy(VMROT);forearm(rig,h.right,[.04,-.65,.05]);
   const mz=new THREE.Object3D();mz.position.copy(n.muzzle);rig.add(mz);rig.userData.muzzle=mz;rig.visible=false;vmRoot.add(rig);return rig}
 function arcModel(){const g=new THREE.Group(),dk=M({color:0x6f776f,roughness:.5,metalness:.3}),coil=M({color:0x3df2ff,emissive:0x22d8ff,emissiveIntensity:2});
   const b=(w,h,d,x,y,z,m,rx=0)=>{const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);o.position.set(x,y,z);o.rotation.x=rx;g.add(o)};
