@@ -306,7 +306,7 @@ let cur='pistol',fireCd=0,reloadT=0,recoil=0,bobT=0;
 const vmScene=new THREE.Scene(),vmCam=new THREE.PerspectiveCamera(72,innerWidth/innerHeight,.01,10);
 vmScene.add(new THREE.HemisphereLight(0xe8dfbd,0x3b3326,1.5));{const d=new THREE.DirectionalLight(0xffdcaa,1.8);d.position.set(2,4,1);vmScene.add(d)}
 const vmRoot=new THREE.Group();vmScene.add(vmRoot);vmRoot.visible=false;
-const rigs={};const VMPOS=new THREE.Vector3(.17,-.14,-.38),VMROT=new THREE.Euler(.05,.22,0);
+const rigs={};const VMPOS=new THREE.Vector3(.12,-.15,-.31),VMROT=new THREE.Euler(.04,.12,0);
 const flash=new THREE.PointLight(0xffc070,0,3);vmScene.add(flash);
 const flashQuad=new THREE.Mesh(new THREE.PlaneGeometry(.12,.12),new THREE.MeshBasicMaterial({color:0xffd27a,transparent:true,opacity:0,depthWrite:false,side:THREE.DoubleSide}));vmScene.add(flashQuad);
 const V3=(x,y,z)=>new THREE.Vector3(x,y,z);
@@ -318,20 +318,32 @@ function splitGloves(root){root.updateMatrixWorld(true);let mesh;root.traverse(o
   return {right:mk(-1),left:mk(1)}}
 function orient(mesh,orig,target,extra){const O=new THREE.Matrix4().makeBasis(...orig),T=new THREE.Matrix4().makeBasis(...target);
   mesh.quaternion.setFromRotationMatrix(T.multiply(O.transpose()));mesh.quaternion.premultiply(new THREE.Quaternion().setFromEuler(extra))}
-function addSleeve(hand){const g=new THREE.Group();const m=new THREE.Mesh(new THREE.CylinderGeometry(.031,.038,.45,10),M({color:0x4b5236}));m.position.y=.225;g.add(m);
-  const cuff=new THREE.Mesh(new THREE.TorusGeometry(.032,.007,6,12),M({color:0x353a27}));cuff.rotation.x=Math.PI/2;g.add(cuff);
-  g.position.y=.055;g.rotation.x=-1.85;hand.add(g);g.traverse(o=>{if(o.isMesh)o.frustumCulled=false})}
+// forearm: a tapered fabric tube that starts inside the glove cuff and bends down out of view
+function cuffInfo(hand){const pos=hand.geometry.attributes.position,used=new Set(hand.geometry.index.array),t=V3();let maxY=-1e9;
+  for(const k of used){t.fromBufferAttribute(pos,k);if(t.y>maxY)maxY=t.y}
+  const pts=[];for(const k of used){t.fromBufferAttribute(pos,k);if(t.y>maxY-.03)pts.push(t.clone())}
+  const c=pts.reduce((a,p)=>a.add(p),V3()).multiplyScalar(1/pts.length);let r=0;for(const p of pts)r=Math.max(r,Math.hypot(p.x-c.x,p.z-c.z));return{c,r:r*.85}}
+const fabricTex=tex(128,128,(g,w,h)=>{grain(g,w,h,'#4d5438',.35,5000);for(let y=0;y<h;y+=4){g.fillStyle='rgba(0,0,0,.08)';g.fillRect(0,y,w,1)}},3,4);
+const fabricMat=M({map:fabricTex});
+function forearm(rig,hand,elbow){rig.updateMatrixWorld(true);const cf=cuffInfo(hand),inv=rig.matrixWorld.clone().invert();
+  const toRig=v=>v.applyMatrix4(hand.matrixWorld).applyMatrix4(inv);
+  const p0=toRig(cf.c.clone().add(V3(0,-.02,0))),p1=toRig(cf.c.clone().add(V3(0,.05,0))),e=V3(...elbow);
+  const curve=new THREE.CatmullRomCurve3([p0,p1,p1.clone().lerp(e,.5),e]),TS=24,RS=14;
+  const geo=new THREE.TubeGeometry(curve,TS,cf.r*.88,RS,false),pa=geo.attributes.position,t=V3();
+  for(let i=0;i<=TS;i++){const c=curve.getPointAt(i/TS),k=1+Math.min(1,i/TS*1.4)*.22;for(let j=0;j<=RS;j++){const n=i*(RS+1)+j;t.fromBufferAttribute(pa,n).sub(c).multiplyScalar(k).add(c);pa.setXYZ(n,t.x,t.y,t.z)}}
+  geo.computeVertexNormals();const m=new THREE.Mesh(geo,fabricMat);m.frustumCulled=false;rig.add(m)}
 function normGun(obj,{flip=false,len=.2,hide=[]}){obj.traverse(o=>{if(hide.some(h=>o.name.includes(h)))o.visible=false});
   const inner=new THREE.Group();inner.add(obj);if(flip)obj.rotation.y=Math.PI;
   const box=()=>{inner.updateMatrixWorld(true);const b=new THREE.Box3();obj.traverse(o=>{if(o.isMesh&&o.visible){o.geometry.computeBoundingBox();b.union(o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld))}});return b};
   const s=box().getSize(V3());obj.scale.multiplyScalar(len/s.z);const b=box(),sz=b.getSize(V3());
-  const grip=V3(0,b.min.y+sz.y*.38,b.max.z-sz.z*.18);obj.position.sub(grip);
+  const grip=V3((b.min.x+b.max.x)/2,b.min.y+sz.y*.38,b.max.z-sz.z*.18);obj.position.sub(grip);
   obj.traverse(o=>{if(o.isMesh)o.frustumCulled=false});
   return {g:inner,muzzle:V3(0,b.max.y-grip.y-sz.y*.18,b.min.z-grip.z)}}
 function makeRig(gun,gloves){const rig=new THREE.Group(),n=normGun(gun.obj,gun);rig.add(n.g);const h=splitGloves(gloves);
-  orient(h.right,[V3(-1,0,0),V3(0,-1,0),V3(0,0,1)],[V3(1,0,0),V3(0,0,-1),V3(0,1,0)],new THREE.Euler(-.7,0,0));h.right.position.set(.03,.02,.06);
-  orient(h.left,[V3(1,0,0),V3(0,-1,0),V3(0,0,1)],[V3(-1,0,0),V3(0,0,-1),V3(0,1,0)],new THREE.Euler(-.7,0,0));h.left.position.set(-.026,0,.05);
-  addSleeve(h.right);addSleeve(h.left);rig.add(h.right,h.left);rig.position.copy(VMPOS);rig.rotation.copy(VMROT);
+  // right hand wraps the grip; left hand cups underneath (teacup grip)
+  orient(h.right,[V3(-1,0,0),V3(0,-1,0),V3(0,0,1)],[V3(1,0,0),V3(0,0,-1),V3(0,1,0)],new THREE.Euler(-.7,0,0));h.right.position.set(.025,.02,.06);
+  orient(h.left,[V3(1,0,0),V3(0,-1,0),V3(0,0,1)],[V3(0,-1,0),V3(1,0,0),V3(0,0,-1)],new THREE.Euler(0,.8,0));h.left.position.set(0,-.055,.02);
+  rig.add(h.right,h.left);rig.position.copy(VMPOS);rig.rotation.copy(VMROT);forearm(rig,h.right,[.1,-.5,.3]);forearm(rig,h.left,[-.16,-.52,.3]);
   const mz=new THREE.Object3D();mz.position.copy(n.muzzle);rig.add(mz);rig.userData.muzzle=mz;rig.visible=false;vmRoot.add(rig);return rig}
 function arcModel(){const g=new THREE.Group(),dk=M({color:0x6f776f,roughness:.5,metalness:.3}),coil=M({color:0x3df2ff,emissive:0x22d8ff,emissiveIntensity:2});
   const b=(w,h,d,x,y,z,m,rx=0)=>{const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);o.position.set(x,y,z);o.rotation.x=rx;g.add(o)};
