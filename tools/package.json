@@ -1,0 +1,7 @@
+{
+  "name": "purgatory-bake",
+  "private": true,
+  "type": "module",
+  "description": "Bakes the pre-rendered stills for Sefreneth's Purgatory",
+  "dependencies": { "three": "0.160.0", "puppeteer-core": "^22.0.0" }
+}
