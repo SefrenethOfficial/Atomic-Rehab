@@ -39,9 +39,6 @@ button{font-family:'VT323',monospace;cursor:pointer}
 .bar:hover{background:rgba(255,255,255,.18)}
 #camBar{right:110px}#maskBar{left:110px;border-color:rgba(255,90,70,.8);color:#ffb0a0}
 /* review messages */
-#review{position:absolute;top:96px;right:22px;width:380px;font-family:'Special Elite',monospace;font-size:17px;line-height:1.35;color:#f2d9c9;pointer-events:none}
-#review div{background:rgba(10,0,0,.72);border-left:3px solid #c01818;padding:8px 12px;margin-bottom:8px}
-#review b{color:#ff6a5a;font-weight:normal}
 /* monitor */
 #monitor{background:#000;z-index:4;transition:transform .18s ease-in;transform-origin:50% 100%}
 #monitor.down{transform:scaleY(0)}
@@ -75,7 +72,16 @@ button{font-family:'VT323',monospace;cursor:pointer}
 #jump img{position:absolute;inset:-40px;width:1360px;height:800px;object-fit:cover}
 /* screens */
 .screen{z-index:30;background:#000;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
-#title{background:#000 center/cover no-repeat;justify-content:flex-start;padding-top:46px}
+#title{background:#000;justify-content:flex-start;padding-top:46px}
+#title>*:not(#tFig):not(#tStatic){position:relative;z-index:2}
+#title .menu,#title #best{position:absolute!important}
+#tFig{position:absolute;left:330px;top:150px;width:1000px;height:563px;object-fit:cover;opacity:.55;filter:grayscale(.3) contrast(1.25);z-index:0;-webkit-mask-image:radial-gradient(ellipse 45% 55% at 50% 45%,#000 55%,transparent 100%);mask-image:radial-gradient(ellipse 45% 55% at 50% 45%,#000 55%,transparent 100%)}
+#tStatic{position:absolute;inset:0;width:100%;height:100%;opacity:.3;mix-blend-mode:screen;image-rendering:pixelated;z-index:1}
+#dstatic{z-index:40;width:1280px;height:720px;image-rendering:pixelated}
+#howto{justify-content:flex-start;padding-top:24px;background:radial-gradient(ellipse at 50% 0,#1a0606,#000 70%)}
+#howList{display:grid;grid-template-columns:1fr 1fr;gap:4px 28px;max-width:1180px;text-align:left;margin:10px 0 12px}
+#howList div{font-size:21px;line-height:1.15;color:#ddd}
+#howList b{color:#ff8a7a;font-weight:normal}
 #title h1{font-family:'Special Elite',monospace;font-size:78px;margin:0;line-height:1;color:#f3e6dc;text-shadow:0 0 18px #900,4px 4px 0 #300}
 #title p{font-size:28px;color:#d88;margin:8px 0 0}
 #title .menu{position:absolute;left:60px;bottom:60px;display:flex;flex-direction:column;align-items:flex-start;gap:6px}
@@ -113,7 +119,6 @@ button{font-family:'VT323',monospace;cursor:pointer}
   <div id="hud" class="layer hide">
     <div id="clock">12 AM<small>NIGHT 1</small></div>
     <div id="warn"></div>
-    <div id="review"></div>
     <div id="stats"></div>
     <div id="keys">A/D look &middot; Q/E doors &middot; W window &middot; F vent &middot; S cameras &middot; Z mask &middot; H hang up &middot; P pay</div>
   </div>
@@ -132,9 +137,10 @@ button{font-family:'VT323',monospace;cursor:pointer}
   <div id="jump" class="layer hide"><img id="jumpImg" alt=""></div>
 
   <div id="title" class="layer screen">
+    <img id="tFig" src="assets/tfig_0.jpg" alt=""><canvas id="tStatic" width="320" height="180"></canvas>
     <h1>SEFRENETH'S<br>PURGATORY</h1>
     <p>an ultimate custom night of unfinished games</p>
-    <div class="menu"><button id="bBegin">Begin</button><button id="bNight2">Night 2</button><button id="bCustom">Custom Night</button></div>
+    <div class="menu"><button id="bBegin">Begin</button><button id="bNight2">Night 2</button><button id="bCustom">Custom Night</button><button id="bHow">How to Survive</button></div>
     <div id="best"></div>
   </div>
   <div id="intro" class="layer screen hide"><p id="introText"></p><small>click to continue</small></div>
@@ -145,7 +151,8 @@ button{font-family:'VT323',monospace;cursor:pointer}
     <div id="selFoot"><button class="btn" id="selBack">Back</button><span id="pts">POINTS: 0</span><button id="go">READY</button></div>
   </div>
   <div id="win" class="layer screen hide"><div class="big">6 AM</div><h2 id="winH"></h2><p id="winP"></p><div class="row"><button class="btn" id="winMenu">Menu</button><button class="btn" id="winAgain">Play again</button><button class="btn" id="winNext">Night 2</button></div></div>
-  <div id="over" class="layer screen hide"><h2>GAME OVER</h2><p id="overP"></p><p class="tip" id="overTip"></p><div class="row"><button class="btn" id="overMenu">Menu</button><button class="btn" id="overRetry">Retry</button></div></div>
+  <canvas id="dstatic" class="layer hide" width="320" height="180"></canvas>
+  <div id="howto" class="layer screen hide"><h2>HOW TO SURVIVE</h2><div id="howList"></div><button class="btn" id="howBack">Back</button></div>
   <button id="fs">fullscreen</button>
 </div></div>
 
@@ -167,7 +174,7 @@ $('fs').onclick = () => { try { document.documentElement.requestFullscreen?.().c
 const IMG = {};
 const LAYERS = ['O_L_closed', 'O_R_closed', 'O_V_sealed', 'O_W_closed', 'O_L_bob', 'O_L_skel', 'O_R_ducky', 'O_W_stalker', 'O_W_royce', 'O_V_tom', 'O_D_auditor', 'O_A1', 'O_A2', 'O_A3', 'O_S1', 'O_S2', 'O_S3'];
 for (const n of LAYERS) { const i = new Image(); i.src = `assets/${n}.png`; IMG[n] = i; }
-const names = ['office', 'office_dark', 'title', 'cam7_empty', 'cam7_skel0', 'cam7_skel1', 'cam7_skel2',
+const names = ['office', 'office_dark', 'cam7_empty', 'cam7_skel0', 'cam7_skel1', 'cam7_skel2',
   'cam1_empty', 'cam1_bob', 'cam1_ducky', 'cam1_bob_ducky', 'cam2_empty', 'cam2_bob', 'cam2_man', 'cam3_empty', 'cam3_ducky', 'cam3_stalker', 'cam3_ducky_stalker',
   'cam4_empty', 'cam4_mayor', 'cam5_empty', 'cam5_stalker', 'cam6_empty', 'cam6_tom', 'cam6_man', 'cam6_tom_man'];
 for (let k = 1; k <= 7; k++) names.push(`cam${k}_glass`);
@@ -175,7 +182,7 @@ for (const c of ['bob', 'ducky', 'mayor', 'tom', 'stalker', 'glass', 'royce', 's
 names.push('por_man', 'por_paul');
 for (const n of names) { const i = new Image(); i.src = A(n); IMG[n] = i; }
 IMG.face = new Image(); IMG.face.src = 'assets/face.webp';
-$('title').style.backgroundImage = `linear-gradient(rgba(0,0,0,.25),rgba(0,0,0,.1) 40%,rgba(0,0,0,.7)),url(${A('title')})`;
+for (let k = 0; k < 6; k++) { const i = new Image(); i.src = A('tfig_' + k); IMG['tfig_' + k] = i; }
 
 // ---------------- audio (all synthesized) ----------------
 let AC = null, master = null;
@@ -210,7 +217,7 @@ function setLoop(name, vol) {
   return true;
 }
 function stopLoops(keep = []) { for (const k in LOOPS) if (!keep.includes(k)) setLoop(k, 0); }
-function titleMusic() { const on = ['title', 'select', 'intro', 'over', 'win'].some(id => !$(id).classList.contains('hide')) && !(S && !S.over); setLoop('title', on ? ($('title').classList.contains('hide') ? 0.18 : 0.45) : 0); }
+function titleMusic() { const on = ['title', 'select', 'intro', 'win', 'howto'].some(id => !$(id).classList.contains('hide')) && !(S && !S.over); setLoop('title', on ? ($('title').classList.contains('hide') ? 0.18 : 0.45) : 0); }
 addEventListener('pointerdown', () => { audio(); titleMusic(); });
 function noiseBuf(sec = 1) { const b = AC.createBuffer(1, AC.sampleRate * sec, AC.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; return b; }
 function out(pan = 0, vol = 1) { const g = AC.createGain(); g.gain.value = vol; let n = g; if (AC.createStereoPanner) { const p = AC.createStereoPanner(); p.pan.value = pan; g.connect(p); p.connect(master); } else g.connect(master); return g; }
@@ -344,19 +351,19 @@ function drawCRT() {
 
 // ---------------- characters & settings ----------------
 const ROSTER = [
-  { id: 'bob', name: 'Bucket Bob', from: 'WORK AT A PIZZAPLEX', por: 'por_bob' },
-  { id: 'ducky', name: '#1 Ducky', from: 'WORK AT A PIZZAPLEX', por: 'por_ducky' },
-  { id: 'mayor', name: 'The Statesman', from: 'WORK AT A PIZZAPLEX', por: 'por_mayor' },
-  { id: 'tom', name: 'Tom: The Salesman', from: 'WORK AT A PIZZAPLEX', por: 'por_tom' },
-  { id: 'stalker', name: 'The Stalker', from: 'CASINOATROCITY', por: 'por_stalker' },
-  { id: 'face', name: 'The Face', from: 'CASINOATROCITY', por: 'face' },
-  { id: 'paul', name: 'Paul Badfella', from: 'PHY2ICK', por: 'por_paul' },
-  { id: 'glass', name: 'Glass', from: 'PHY2ICK', por: 'por_glass' },
-  { id: 'royce', name: 'Royce', from: 'PHY2ICK', por: 'por_royce' },
-  { id: 'slime', name: 'Green Slime', from: 'TACOCRAFT', por: 'por_slime' },
-  { id: 'skeleton', name: 'Skeleton', from: 'TACOCRAFT', por: 'por_skeleton' },
-  { id: 'auditor', name: 'Vivian', from: 'SUPER TAX EVASION 47', por: 'por_auditor' },
-  { id: 'arm', name: 'The Helper Arm', from: 'WORK AT A PIZZAPLEX', por: 'por_arm' },
+  { id: 'bob', name: 'Bucket Bob', from: 'WORK AT A PIZZAPLEX', por: 'por_bob' , how: 'Comes to the LEFT door. Shut it (Q) while he stands there.' },
+  { id: 'ducky', name: '#1 Ducky', from: 'WORK AT A PIZZAPLEX', por: 'por_ducky' , how: 'Laughs when he reaches the RIGHT door. Shut it (E).' },
+  { id: 'mayor', name: 'The Statesman', from: 'WORK AT A PIZZAPLEX', por: 'por_mayor' , how: 'Hold WIND on CAM 04 before his music box runs out.' },
+  { id: 'tom', name: 'Tom: The Salesman', from: 'WORK AT A PIZZAPLEX', por: 'por_tom' , how: 'Crawls the vents (VENTS tab). Seal the office vent (F) in time.' },
+  { id: 'stalker', name: 'The Stalker', from: 'CASINOATROCITY', por: 'por_stalker' , how: 'Blind; at the window it listens. Make no noise until it leaves.' },
+  { id: 'face', name: 'The Face', from: 'CASINOATROCITY', por: 'face' , how: 'When the lights flicker, wear the mask (Z) until it passes.' },
+  { id: 'paul', name: 'Paul Badfella', from: 'PHY2ICK', por: 'por_paul' , how: 'Hang up his calls on the desk monitor (H), or his ad gets loud.' },
+  { id: 'glass', name: 'Glass', from: 'PHY2ICK', por: 'por_glass' , how: 'Hides on a camera. If you see the mask, switch away fast.' },
+  { id: 'royce', name: 'Royce', from: 'PHY2ICK', por: 'por_royce' , how: 'Three bell rings: he is at the window. Shut it (W).' },
+  { id: 'slime', name: 'Green Slime', from: 'TACOCRAFT', por: 'por_slime' , how: 'Click slimes as they land. Never let three pile up.' },
+  { id: 'skeleton', name: 'Skeleton', from: 'TACOCRAFT', por: 'por_skeleton' , how: 'Check CAM 07. If the cell is empty, shut the LEFT door.' },
+  { id: 'auditor', name: 'Vivian', from: 'SUPER TAX EVASION 47', por: 'por_auditor' , how: 'Collect coins on the cameras, click her to pay (P).' },
+  { id: 'arm', name: 'The Helper Arm', from: 'WORK AT A PIZZAPLEX', por: 'por_arm' , how: 'Lowers while the cameras are up. Put them down to send it back.' },
 ];
 const fill = v => Array(13).fill(v);
 const PRESETS = { 'Night 1': [3, 2, 2, 2, 2, 1, 0, 0, 0, 0, 0, 0, 0], 'Night 2': [2, 2, 2, 1, 1, 1, 3, 2, 3, 3, 3, 3, 2], 'All 5': fill(5), 'All 10': fill(10), 'All 20': fill(20), 'Clear': fill(0) };
@@ -389,11 +396,13 @@ function newState() {
 const roll = ai => ai > 0 && Math.floor(Math.random() * 20) + 1 <= ai;
 
 // ---------------- screens ----------------
-const screens = ['title', 'intro', 'select', 'win', 'over'];
+const screens = ['title', 'intro', 'select', 'win', 'howto'];
 function screen(n) { screens.forEach(s => $(s).classList.toggle('hide', s !== n)); if (n) titleMusic(); }
 $('bBegin').onclick = () => { audio(); night = 1; setPreset('Night 1'); startIntro(); };
 $('bNight2').onclick = () => { audio(); night = 2; setPreset('Night 2'); startNight(); };
 $('bCustom').onclick = () => { audio(); openSelect(); };
+$('bHow').onclick = () => { audio(); $('howList').innerHTML = ROSTER.map(r => `<div><b>${r.name}</b> (${r.from}): ${r.how}</div>`).join(''); screen('howto'); };
+$('howBack').onclick = () => screen('title');
 
 const INTRO = [
   'Sefreneth.',
@@ -435,43 +444,10 @@ $('go').onclick = () => { night = 0; startNight(); };
 function startNight() {
   audio(); S = newState(); compKey = ''; screen(null);
   ['hud', 'monitor', 'camBar', 'maskBar'].forEach(i => $(i).classList.remove('hide'));
-  $('monitor').classList.add('down'); $('mask').classList.add('down');
-  $('review').innerHTML = ''; mat.uniforms.pan.value = (1 - VIS) / 2;
+  $('monitor').classList.add('down'); $('mask').classList.add('down'); mat.uniforms.pan.value = (1 - VIS) / 2;
   setLoop('title', 0); startDrone(); last = performance.now();
 }
 function endNight() { ['hud', 'monitor', 'camBar', 'maskBar'].forEach(i => $(i).classList.add('hide')); $('mask').classList.add('down'); stopDrone(); flickerSound(false); stopFace(); stopLoops(['title']); setTimeout(titleMusic, 2500); }
-
-const REVIEW = [
-  [1, '<b>THE REVIEWER:</b> Ah. Sefreneth. Welcome to the Backlog.'],
-  [6, 'You started a lot of games. Your creations remember every one of them. Tonight they get to leave a review.'],
-  [13, 'The buttons by each doorway shut the doors. Bucket Bob likes the left. #1 Ducky likes the right. Doors cost power.'],
-  [21, "Cameras are bottom right. The Statesman's music box is on CAM 04. Keep it wound, or he comes to give a speech."],
-  [30, 'Tom crawls the vents with a limited-time offer. Check the VENTS tab. Seal the office vent when he gets close.'],
-  [39, 'The thing from the library is blind. It hunts by sound. When it is at the window, do nothing at all.'],
-  [48, 'And if the lights start to flicker, put on your mask. Bottom left. Keep it on until it passes.'],
-  [57, 'Survive until 6 AM. Then, maybe, you can push an update.'],
-];
-const REVIEW2 = [
-  [1, '<b>THE REVIEWER:</b> Night two. Word got around the Backlog. More of your work wants a word.'],
-  [7, 'Paul Badfella will call. Click the monitor on your desk to hang up (H), or his ad blares and everything hears it.'],
-  [15, 'Glass hides on the cameras. If you see the gold mask, switch away. Fast.'],
-  [23, 'Royce rings his bell as he rolls closer. Three rings means he is at the window. Shut it (W).'],
-  [31, 'Slimes bounce in from Tacocraft. Click them. Three at once is too many.'],
-  [39, 'The Skeleton waits on CAM 07. Check on it, or it runs for your left door.'],
-  [47, 'Vivian, the shy ghost, wants coins. Click coins you find on the cameras. When she floats in, click her to pay (P).'],
-  [55, 'And the Helper Arm hates screens. The longer the cameras are up, the lower it comes.'],
-];
-function reviewTick() {
-  const RV = night === 1 ? REVIEW : night === 2 ? REVIEW2 : null;
-  if (!RV || S.reviewI >= RV.length) return;
-  const [at, html] = RV[S.reviewI];
-  if (S.t >= at) {
-    S.reviewI++; const d = document.createElement('div'); d.innerHTML = html; $('review').appendChild(d);
-    tone(660, 0.08, { type: 'square', vol: 0.06 }); tone(880, 0.08, { type: 'square', vol: 0.06, at: 0.1 });
-    while ($('review').children.length > 3) $('review').firstChild.remove();
-    setTimeout(() => { d.style.transition = 'opacity 1s'; d.style.opacity = 0; setTimeout(() => d.remove(), 1000); }, 15000);
-  }
-}
 
 // ---------------- controls ----------------
 function toggleDoor(side) {
@@ -583,39 +559,39 @@ function camMoved(...ids) { if (S.cams && S.tab === 'cams' && ids.includes(S.cam
 })();
 
 // ---------------- jumpscare / ends ----------------
-const DEATH = {
-  bob: ['Bucket Bob is a bucket on a broom. You let a bucket on a broom get you. One star.', 'He comes through the LEFT door. When he is standing in it, shut it (Q).'],
-  ducky: ['#1 Ducky is number one. You are not. One star.', 'Listen for his laugh, then shut the RIGHT door (E).'],
-  mayor: ['The music box ran out and the Statesman gave his speech. It was about you. One star.', 'Hold WIND on CAM 04 before the box empties. Watch for the MUSIC BOX warning.'],
-  tom: ['Tom came out of the vent with a limited-time offer. You accepted. One star.', 'Check the VENTS tab. Seal the office vent (F) when he is in the last stretch.'],
-  stalker: ['It cannot see. You made very sure it could hear you. One star.', 'When it is at the window, stop: no doors, no cameras, no winding until it leaves.'],
-  face: [':) One star.', 'When the lights flicker, put on the mask (Z) and keep it on until it has passed.'],
-  glass: ['You stared at the mask. The mask stared back. One star.', 'If you see Glass on a camera, switch cameras straight away.'],
-  royce: ['Ding. Ding. Ding. You heard him coming and did nothing. One star.', 'Count the bell. Three rings means Royce is at the window: shut it (W).'],
-  slime: ['Three slimes. Tacocraft would call that a crafting recipe. One star.', 'Click slimes as soon as they land. Never let three sit in the office.'],
-  skeleton: ['The Skeleton got bored of waiting. One star.', 'Check CAM 07 often. If the cell is empty, shut the LEFT door now.'],
-  auditor: ['Vivian did not mean to. She is very sorry. You still owed her. One star.', 'Collect the coins that appear on the cameras so you can pay Vivian when she shows up (P).'],
-  arm: ['The Helper Arm helped. One star.', 'Keep camera time short. Put the cameras down and the arm pulls back up.'],
-  power: ['Out of power. Like most of your projects, it just... stopped.', 'Doors, the vent seal and the cameras all drain power. Only use them when something is there.'],
-};
 let jumpAnim = null;
-function jumpscare(who, cause = who) {
+function jumpscare(who) {
   if (S.over) return; S.over = true; S.cams = false; S.winding = false; $('monitor').classList.add('down'); S.mask = false; $('mask').classList.add('down');
   stopDrone(); flickerSound(false); stopFace(); stopLoops(); SFX.scream(who);
-  const J = $('jump'), img = $('jumpImg'); J.classList.remove('hide'); let f = 0;
+  const J = $('jump'), img = $('jumpImg'); J.classList.remove('hide');
   const frames = who === 'stalker' ? 5 : 7, t0 = performance.now();
-  img.style.objectFit = 'cover'; img.style.background = '#000';
+  img.style.objectFit = 'cover'; img.style.background = '#000'; img.style.filter = '';
   if (who === 'face') { img.src = 'assets/face.webp'; img.style.objectFit = 'contain'; }
   clearInterval(jumpAnim);
   jumpAnim = setInterval(() => {
-    const el = performance.now() - t0, sh = 28;
-    if (who === 'face') { const k = Math.min(1, el / 380); img.style.transform = `translate(${(Math.random() - .5) * sh}px,${(Math.random() - .5) * sh}px) scale(${0.15 + k * 1.6}) rotate(${(Math.random() - .5) * 8}deg)`; }
-    else { f = Math.min(frames - 1, Math.floor(el / 55)); img.src = A(`js_${who}_${f}`); img.style.transform = `translate(${(Math.random() - .5) * sh}px,${(Math.random() - .5) * sh}px) scale(${1 + Math.max(0, el - 380) / 2500})`; }
-    if (el > 1350) { clearInterval(jumpAnim); J.classList.add('hide'); img.style.transform = ''; gameOver(cause); }
-  }, 30);
+    const el = performance.now() - t0, sh = 26 + Math.min(70, el / 12), r = () => Math.random() - 0.5;
+    if (who === 'face') { const k = Math.min(1, el / 260); img.style.transform = `translate(${r() * sh}px,${r() * sh}px) scale(${0.3 + k * 1.9 + r() * 0.12}) rotate(${r() * 14}deg)`; }
+    else {
+      // lunge through the frames fast, then thrash on the last few
+      const f = el < frames * 38 ? Math.floor(el / 38) : frames - 1 - Math.floor(Math.random() * 3);
+      img.src = A(`js_${who}_${Math.max(0, f)}`);
+      img.style.transform = `translate(${r() * sh}px,${r() * sh}px) scale(${1.08 + Math.min(0.35, el / 1800) + r() * 0.08}) rotate(${r() * 7}deg)`;
+    }
+    img.style.filter = Math.random() < 0.12 ? 'brightness(2.2) contrast(1.4)' : Math.random() < 0.1 ? 'invert(1)' : '';
+    if (el > 1250) { clearInterval(jumpAnim); J.classList.add('hide'); img.style.transform = ''; img.style.filter = ''; deathStatic(); }
+  }, 28);
 }
-function gameOver(cause) {
-  endNight(); sfx('death', { vol: 0.6 }); const [p, tip] = DEATH[cause]; $('overP').textContent = `THE REVIEWER: "${p}"`; $('overTip').textContent = 'TIP: ' + tip; screen('over');
+// the screen tears into static, then you're back at the title
+function deathStatic() {
+  endNight(); const c = $('dstatic'), g = c.getContext('2d'), id = g.createImageData(320, 180), t0 = performance.now();
+  c.classList.remove('hide'); hiss(1.6, { vol: 0.5, f: 3000, q: 0.3 }); sfx('glitch', { vol: 0.8 }); sfx('glitch', { vol: 0.6, at: 0.6, rate: 0.7 });
+  const tick = () => {
+    const el = performance.now() - t0, a = id.data;
+    for (let i = 0; i < a.length; i += 4) { const n = Math.random() * 255; a[i] = a[i + 1] = a[i + 2] = n; a[i + 3] = 255; }
+    g.putImageData(id, 0, 0);
+    if (el < 1700) requestAnimationFrame(tick); else { c.classList.add('hide'); S = null; screen('title'); }
+  };
+  tick();
 }
 function win() {
   S.over = true; S.cams = false; $('monitor').classList.add('down'); endNight(); SFX.chime();
@@ -623,16 +599,16 @@ function win() {
   $('winH').textContent = night ? `NIGHT ${night} COMPLETE` : `${pts} POINTS${pts > best ? ' — NEW BEST' : ''}`;
   if (night) store.set('purg_night', Math.max(+store.get('purg_night') || 1, night + 1));
  $('winNext').classList.toggle('hide', night !== 1);
-  $('winP').textContent = night === 2 ? 'THE REVIEWER: "Two nights. Seven more of your mistakes, all survived. Do not get comfortable. The Backlog is very, very long."' : night === 1 ? 'THE REVIEWER: "Fine. You lasted one night. You still have not finished anything. More of your creations are on their way, Sefreneth."' : 'THE REVIEWER: "Survived. Two stars. Do not let it go to your head."';
+  $('winP').textContent = night === 1 ? 'More of your creations are on their way.' : night === 2 ? 'Two nights survived. The Backlog is very, very long.' : 'Survived.';
   screen('win');
 }
-$('overMenu').onclick = $('winMenu').onclick = () => screen('title');
-$('overRetry').onclick = $('winAgain').onclick = () => startNight();
+$('winMenu').onclick = () => screen('title');
+$('winAgain').onclick = () => startNight();
 $('winNext').onclick = () => { night = 2; setPreset('Night 2'); startNight(); };
 
 // ---------------- simulation ----------------
 function step(dt) {
-  S.t += dt; reviewTick();
+  S.t += dt;
   if (S.t >= HOUR * 6) return win();
   // power
   if (!S.powerOut) {
@@ -772,8 +748,23 @@ function drawVents() {
 // ---------------- loop ----------------
 const sc = $('static').getContext('2d'), sid = sc.createImageData(320, 180);
 let last = performance.now();
+const tsc = $('tStatic').getContext('2d'), tsd = tsc.createImageData(320, 180);
+let twitchT = 1.5, twitchHold = 0;
+function titleTick(dt) {
+  if ($('title').classList.contains('hide')) return;
+  const a = tsd.data; for (let i = 0; i < a.length; i += 4) { const n = Math.random() * 255; a[i] = a[i + 1] = a[i + 2] = n; a[i + 3] = 255; }
+  tsc.putImageData(tsd, 0, 0);
+  const fig = $('tFig');
+  if (twitchHold > 0) { twitchHold -= dt; if (twitchHold <= 0) { fig.src = A('tfig_0'); fig.style.transform = ''; } }
+  else if ((twitchT -= dt) <= 0) {
+    twitchT = 0.5 + Math.random() * 2.4; twitchHold = 0.05 + Math.random() * 0.12;
+    fig.src = A('tfig_' + (1 + Math.floor(Math.random() * 5))); fig.style.transform = `translate(${(Math.random() - 0.5) * 14}px,${(Math.random() - 0.5) * 8}px)`;
+    if (Math.random() < 0.35) twitchT = 0.08; // a double twitch
+  }
+}
 function loop(now) {
   requestAnimationFrame(loop);
+  titleTick(Math.min(0.05, (now - (loop.last || now)) / 1000)); loop.last = now;
   if (stage.scrollTop || stage.scrollLeft) { stage.scrollTop = 0; stage.scrollLeft = 0; }
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   mat.uniforms.t.value = now * 0.001 % 100;

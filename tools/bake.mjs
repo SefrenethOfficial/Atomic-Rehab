@@ -37,6 +37,7 @@ for (const j of jobs) {
   const b64 = r.url.split(',')[1], ext = r.url.startsWith('data:image/png') ? 'png' : 'jpg';
   fs.writeFileSync(`out/${j}.${ext}`, Buffer.from(b64, 'base64'));
   if (r.meta) meta[j] = r.meta;
+  const dbg = await page.evaluate(() => window.__dbg); if (dbg && j.startsWith('js_')) console.log(JSON.stringify(dbg));
   console.log(j, ((Date.now() - t) / 1000).toFixed(1) + 's');
 }
 fs.writeFileSync(metaPath, JSON.stringify(meta, null, 1));

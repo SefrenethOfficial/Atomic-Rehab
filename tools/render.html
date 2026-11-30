@@ -169,12 +169,16 @@ function jumpscare(id, f, n) {
   if (['slime', 'auditor'].includes(id)) head.copy(bc);
   if (id === 'arm') head.set(bc.x, bb.min.y + 0.35, bc.z);
   if (id === 'slime') c.g.scale.setScalar(1.4 + k * 0.4);
-  const dist = (id === 'arm' ? 2.0 : 2.3) - k * 1.55;
+  const d0 = { glass: 0.95, royce: 1.0, arm: 1.35 }[id] ?? 1.3, d1 = { glass: 0.3, royce: 0.32, stalker: 0.42 }[id] ?? 0.48;
+  const kk = id === 'stalker' ? Math.min(1, f / 4) : k;
+  const dist = d0 - kk * (d0 - d1);
   c.g.position.set(-head.x, (id === 'stalker' ? 1.2 : ['glass', 'royce', 'skeleton'].includes(id) ? 1.32 : 1.45) - head.y * c.g.scale.y + Math.sin(f * 1.7) * 0.04, OC.pos[2] - dist - head.z);
-  c.g.rotation.set(-0.12 * k, Math.sin(f * 2.3) * 0.18, Math.sin(f * 1.3) * 0.12);
+  c.g.rotation.set(-0.18 * k + Math.sin(f * 4.1) * 0.06, Math.sin(f * 2.9) * 0.28, Math.sin(f * 3.7) * 0.2);
+  c.g.position.x += Math.sin(f * 5.3) * 0.07;
+  c.g.updateMatrixWorld(true); const hp = new THREE.Vector3(); (c.P.head || c.g).getWorldPosition(hp); window.__dbg = [id, f, head.toArray().map(v=>+v.toFixed(2)), hp.toArray().map(v=>+v.toFixed(2)), c.g.position.toArray().map(v=>+v.toFixed(2))];
   const FLI = { stalker: 7, glass: 6, royce: 6, skeleton: 4, auditor: 4, slime: 12, arm: 16 };
   const fl = new THREE.SpotLight(0xfff4e0, FLI[id] ?? 30, 6, 0.7, 0.4, 1.4); fl.position.set(0.1, 1.3, OC.pos[2] - 0.1); fl.target.position.set(0, 1.4, OC.pos[2] - 2); scene.add(fl, fl.target);
-  const cam = camFrom({ pos: OC.pos, look: [0, 1.35, -3], fov: 60, roll: Math.sin(f * 2.1) * 0.05 }, 960, 540);
+  const cam = camFrom({ pos: OC.pos, look: [Math.sin(f * 3.3) * 0.12, 1.35 + Math.cos(f * 2.7) * 0.1, -3], fov: 58, roll: Math.sin(f * 2.6) * 0.12 }, 960, 540);
   return { url: toURL(grain(shot(scene, cam, 960, 540), 26), 'image/jpeg', 0.8) };
 }
 const JS_N = 7;
@@ -196,7 +200,42 @@ JOBS.title = () => {
   return { url: toURL(grain(shot(scene, cam, 1600, 900), 18)) };
 };
 
+// --- title: a faint figure in a chair, wearing a disc mask with the Face on it, twitching
+const faceTex = await new THREE.TextureLoader().loadAsync('face.webp'); faceTex.colorSpace = THREE.SRGBColorSpace; faceTex.center.set(0.5, 0.5); faceTex.rotation = Math.PI / 2;
+const TWITCH = [
+  {}, { head: [0.25, 0.5, 0.35] }, { head: [-0.35, -0.45, -0.4], neck: [0.2, 0, 0] }, { head: [0.1, 0, 0.9], shoulderR: [-0.9, 0, -0.6] },
+  { head: [0.6, 0.2, -0.2], shoulderL: [-1.2, 0, 0.5], elbowL: [-1.0, 0, 0] }, { head: [-0.15, 0.9, 0.1] },
+];
+for (let k = 0; k < TWITCH.length; k++) JOBS[`tfig_${k}`] = async () => {
+  const { Human } = await import('./src/phy/character.js');
+  const { wearMask } = await import('./src/phy/mask.js');
+  const scene = new THREE.Scene(); scene.background = new THREE.Color(0x000000); scene.fog = new THREE.FogExp2(0x000000, 0.16);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(20, 20), SC.Mat(0x1a1416, { r: 0.9 })); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+  // the chair
+  const wood = SC.Mat(0x2a1a10, { r: 0.8 }), chair = new THREE.Group(); scene.add(chair);
+  SC.box(chair, 0.52, 0.06, 0.5, wood, 0, 0.47, 0); SC.box(chair, 0.52, 0.62, 0.05, wood, 0, 0.8, -0.23, -0.08);
+  for (const [x, z] of [[-0.23, -0.22], [0.23, -0.22], [-0.23, 0.22], [0.23, 0.22]]) SC.box(chair, 0.05, 0.47, 0.05, wood, x, 0.235, z);
+  // him: slumped in it
+  const h = new Human({ female: false, height: 1.76, build: 1.0, skin: 0xb89a88, hair: 0x1a1412, hairStyle: 'short', shirt: 0x1c1c22, longSleeves: true, pants: 0x22222a, shoes: 0x111111 });
+  for (let i = 0; i < 40; i++) h.update(0.05, { speed: 0, grounded: true, vy: 0, pose: 'passenger' });
+  h.root.position.set(0, -0.44, 0.06); scene.add(h.root);
+  const T = TWITCH[k], B = h.b;
+  B.head.rotation.x += 0.12; B.neck.rotation.x += 0.08; // head hangs a little
+  for (const [bn, r] of Object.entries(T)) if (B[bn]) { B[bn].rotation.x += r[0]; B[bn].rotation.y += r[1]; B[bn].rotation.z += r[2]; }
+  // the disc mask: a flat plate with the Face on its front
+  const disc = new THREE.Group();
+  const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.135, 0.135, 0.014, 40), [new THREE.MeshStandardMaterial({ color: 0xd8d0b8, roughness: 0.5 }), new THREE.MeshStandardMaterial({ map: faceTex, roughness: 0.6, emissive: 0xffffff, emissiveMap: faceTex, emissiveIntensity: 0.22 }), new THREE.MeshStandardMaterial({ color: 0x8a8070 })]);
+  plate.rotation.x = Math.PI / 2; plate.position.z = 0.125; disc.add(plate);
+  wearMask(h, disc);
+  h.root.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; o.frustumCulled = false; } });
+  // one bare bulb overhead
+  scene.add(new THREE.HemisphereLight(0x3a3a44, 0x050505, 0.3));
+  const fillL = new THREE.PointLight(0xc8d0ff, 1.4, 4, 1.6); fillL.position.set(-0.4, 1.3, 1.6); scene.add(fillL);
+  const sp = new THREE.SpotLight(0xfff0d8, 22, 7, 0.55, 0.65, 1.5); sp.position.set(0.15, 3.2, 0.6); sp.target.position.set(0, 0.8, 0); sp.castShadow = true; sp.shadow.mapSize.set(1024, 1024); scene.add(sp, sp.target);
+  const cam = camFrom({ pos: [0.0, 1.15, 2.6], look: [0, 0.9, 0], fov: 34 }, 1280, 720);
+  return { url: toURL(grain(shot(scene, cam, 1280, 720), 18)) };
+};
 window.JOBS = Object.keys(JOBS);
-window.runJob = async (name) => { const r = JOBS[name](); return r; };
+window.runJob = async (name) => { const r = await JOBS[name](); return r; };
 window.ready = true;
 </script></body></html>

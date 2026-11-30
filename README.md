@@ -8,7 +8,7 @@ Sefreneth made too many games and finished none of them, so he has been sent to 
 
 ## What's in it
 
-- Title screen, lore intro, Night 1, Night 2 and a Custom Night (each character 0 to 20, presets, points and a saved best score)
+- A static-filled title screen with a twitching figure in a chair (wearing a disc mask with the Face on it), a lore intro, Night 1, Night 2, a Custom Night and a How to Survive page (each character 0 to 20, presets, points and a saved best score)
 - 13 characters from Sefreneth's other games, each with its own mechanic:
 
 | Character | From | How to survive it |
