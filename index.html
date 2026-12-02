@@ -595,7 +595,8 @@ function splitGloves(src){
     const c=new THREE.Vector3(); const P=out.attributes.position;
     for(let i=0;i<P.count;i++) c.add(new THREE.Vector3().fromBufferAttribute(P,i)); c.divideScalar(P.count);
     out.translate(-c.x,-c.y,-c.z);
-    const m=GLOVE_AXES.map(r=>[r[0]*side,r[1],r[2]]);   // mirror the frame for the other glove
+    const d=[side,1,1];                               // mirror the frame for the other glove: D·R·D,
+    const m=GLOVE_AXES.map((r,i)=>r.map((v,j)=>v*d[i]*d[j]));   // still a pure rotation (no inside-out flip)
     out.applyMatrix4(new THREE.Matrix4().set(m[0][0],m[0][1],m[0][2],0, m[1][0],m[1][1],m[1][2],0, m[2][0],m[2][1],m[2][2],0, 0,0,0,1));
     out.computeBoundingBox();
     const b=out.boundingBox, top=b.max.y, cuff=new THREE.Vector3(); let n=0;
