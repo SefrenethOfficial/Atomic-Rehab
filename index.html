@@ -334,6 +334,34 @@ function updateGrass(px,pz,budget){
   for(const [,x,z,k] of want.slice(0,budget)){const m=buildChunk(x,z);m.userData={cx:x,cz:z};chunks.set(k,m);scene.add(m)}
 }
 
+// ---------- collision shapes: circles and rotated boxes on the ground plane ----------
+// box: centre x,z, half sizes hx (local x) / hz (local z), yaw = the object's rotation.y
+function circleShape(x,z,r,top){ return {k:'c',x,z,r,top}; }
+function boxShape(x,z,hx,hz,yaw,top){ return {k:'b',x,z,hx,hz,c:Math.cos(yaw),s:-Math.sin(yaw),top}; }
+// push a circle (px,pz,rad) out of a shape; returns null if not touching, else [x,z,nx,nz]
+function pushOut(px,pz,rad,sh){
+  const dx=px-sh.x, dz=pz-sh.z;
+  if(sh.k==='c'){
+    const d=Math.hypot(dx,dz), mn=sh.r+rad; if(d>=mn) return null;
+    if(d<1e-5) return [sh.x+mn,pz,1,0];
+    return [sh.x+dx/d*mn, sh.z+dz/d*mn, dx/d, dz/d];
+  }
+  const lx=dx*sh.c+dz*sh.s, lz=-dx*sh.s+dz*sh.c;
+  const cx=Math.max(-sh.hx,Math.min(sh.hx,lx)), cz=Math.max(-sh.hz,Math.min(sh.hz,lz));
+  const ox=lx-cx, oz=lz-cz, d=Math.hypot(ox,oz);
+  if(d>=rad) return null;
+  let nlx,nlz,qx,qz;
+  if(d>1e-5){ nlx=ox/d; nlz=oz/d; qx=cx+nlx*rad; qz=cz+nlz*rad; }
+  else if(sh.hx-Math.abs(lx) < sh.hz-Math.abs(lz)){ nlx=Math.sign(lx)||1; nlz=0; qx=nlx*(sh.hx+rad); qz=lz; }
+  else { nlx=0; nlz=Math.sign(lz)||1; qx=lx; qz=nlz*(sh.hz+rad); }
+  return [sh.x+qx*sh.c-qz*sh.s, sh.z+qx*sh.s+qz*sh.c, nlx*sh.c-nlz*sh.s, nlx*sh.s+nlz*sh.c];
+}
+// half-length of a shape measured along a flat direction
+function extentAlong(sh,dx,dz){
+  if(sh.k==='c') return sh.r;
+  return sh.hx*Math.abs(dx*sh.c+dz*sh.s) + sh.hz*Math.abs(-dx*sh.s+dz*sh.c);
+}
+
 // ---------- static props ----------
 const colliders = [];
 const onLand = (x,z,min=1) => H(x,z) > min;
@@ -352,7 +380,8 @@ const onLand = (x,z,min=1) => H(x,z) > min;
     q.setFromEuler(e.set(rand()*3,rand()*3,rand()*3));
     im.setMatrixAt(n, m.compose(p,q,s));
     im.setColorAt(n, c.set('#b8ad9c').offsetHSL(0,0,(rand()-.5)*.12));
-    if(sc>.8) colliders.push({x,z,r:sc*.85, top:p.y+Math.max(s.x,s.y,s.z)*.8});   // top: lets vaulting judge its height
+    const top=p.y+Math.max(s.x,s.y,s.z)*.8;
+    if(sc>.45 && top-H(x,z)>.2) colliders.push(circleShape(x,z,Math.max(s.x,s.y,s.z)*.78,top));   // top: lets vaulting judge its height
     n++;
   }
   im.castShadow = im.receiveShadow = true;
@@ -369,8 +398,8 @@ const onLand = (x,z,min=1) => H(x,z) > min;
   g.traverse(o=>{if(o.isMesh){o.castShadow=o.receiveShadow=true}});
   g.position.set(wx, H(wx,wz)+.8, wz); g.rotation.set(.05,-.5,.18);
   scene.add(g);
-  const dir = new THREE.Vector3(Math.cos(.5),0,Math.sin(.5));
-  for(let k=-13;k<=11;k+=4) colliders.push({x:wx+dir.x*k, z:wz+dir.z*k, r:3.8});
+  // hull + bow as one rotated box (local x runs bow -18 .. stern 13)
+  colliders.push(boxShape(wx+Math.cos(.5)*-2.5, wz+Math.sin(.5)*-2.5, 15.5, 3.4, -.5));
 }
 let beacon;
 { // summit mast + bunker
@@ -392,7 +421,7 @@ let beacon;
   g.traverse(o=>{if(o.isMesh){o.castShadow=o.receiveShadow=true}});
   g.position.set(CX, top-.3, CZ);
   scene.add(g);
-  colliders.push({x:CX,z:CZ,r:1.6},{x:CX+5,z:CZ+3,r:2.6},{x:CX+9,z:CZ+3,r:2.6});
+  colliders.push(circleShape(CX,CZ,1.45), boxShape(CX+7,CZ+3,3.5,2.5,0));
 }
 
 // ---------- grabbable items ----------
@@ -412,13 +441,28 @@ function addItem(kind,x,z,tipped){
   const K=KINDS[kind], mat = kind==='drum'?matRust:kind==='waste'?matHaz:kind==='canister'?matCan:matCrate;
   const m=new THREE.Mesh(K.geo,mat); m.castShadow=m.receiveShadow=true;
   const it={mesh:m,kind,...K,vel:new THREE.Vector3(),spin:new THREE.Vector3(),rest:true,held:false,yaw:rand()*6.28,side:!!tipped};
-  m.position.set(x,0,z); settle(it); scene.add(m); items.push(it);
+  m.position.set(x,0,z); items.push(it); settle(it); scene.add(m);
 }
-function settle(it){ // snap upright or on its side, sitting on the ground
+function settle(it){ // snap upright or on its side, sitting on the ground, clear of anything solid
   const m=it.mesh;
   m.quaternion.setFromEuler(new THREE.Euler(0,it.yaw,it.side?Math.PI/2:0,'YXZ'));
+  for(let pass=0;pass<3;pass++){
+    const rad=it.side?Math.max(it.r,it.hh):it.r;
+    for(const c of colliders){ const h=pushOut(m.position.x,m.position.z,rad,c); if(h){ m.position.x=h[0]; m.position.z=h[1]; } }
+    for(const o of items){ if(o===it||o.held||!o.rest||!o.shape) continue; const h=pushOut(m.position.x,m.position.z,rad,o.shape); if(h){ m.position.x=h[0]; m.position.z=h[1]; } }
+  }
   m.position.y = H(m.position.x,m.position.z) + (it.side?it.r:it.hh) - .02;
+  it.shape = itemShape(it);
 }
+// footprint of a resting item: upright cylinder = circle, crate = box, lying cylinder = box along its axis
+function itemShape(it){
+  const p=it.mesh.position, top=p.y+(it.side?it.r:it.hh);
+  if(it.kind==='crate') return boxShape(p.x,p.z,it.r,it.r,it.yaw,top);
+  if(!it.side) return circleShape(p.x,p.z,it.r,top);
+  const ax=TMPS.set(0,1,0).applyQuaternion(it.mesh.quaternion); const l=Math.hypot(ax.x,ax.z)||1;
+  return {k:'b',x:p.x,z:p.z,hx:it.hh,hz:it.r,c:ax.x/l,s:ax.z/l,top};
+}
+const TMPS=new THREE.Vector3();
 for(let i=0;i<14;i++){
   const x=CX+(rand()-.5)*70, z=spawnZ+(rand()-.3)*14;
   if(!onLand(x,z,.2)||Math.hypot(x-CX,z-spawnZ)<3) continue;
@@ -475,60 +519,64 @@ $('go').addEventListener('click',()=>{
   tryLock();
 });
 
-function moveCollide(nx,nz){
-  for(const c of colliders){
-    const dx=nx-c.x, dz=nz-c.z, d=Math.hypot(dx,dz), min=c.r+.35;
-    if(d<min && d>1e-4){ nx=c.x+dx/d*min; nz=c.z+dz/d*min; }
-  }
+const PR=.35;   // player radius
+// solid things near a point: static colliders + resting items the player isn't standing on
+function solidsNear(x,z,feetY,skip){
+  const out=[];
+  for(const c of colliders){ if(Math.abs(c.x-x)<20&&Math.abs(c.z-z)<20) out.push(c); }
   for(const it of items){
-    if(it.held) continue;
-    const p=it.mesh.position, rr=(it.side?Math.max(it.r,it.hh):it.r)+.3;
-    if(player.pos.y > p.y+(it.side?it.r:it.hh)-.3 || p.y-player.pos.y > 1.6) continue;   // standing on it / far above
-    const dx=nx-p.x, dz=nz-p.z, d=Math.hypot(dx,dz);
-    if(d<rr && d>1e-4){ nx=p.x+dx/d*rr; nz=p.z+dz/d*rr; }
+    if(it.held||!it.rest||!it.shape||it.shape===skip) continue;
+    if(feetY > it.shape.top-.3 || it.mesh.position.y-feetY > 1.6) continue;   // standing on it / far above
+    out.push(it.shape);
+  }
+  return out;
+}
+function moveCollide(nx,nz,feetY=player.pos.y,skip=null){
+  const near=solidsNear(nx,nz,feetY,skip);
+  for(let pass=0;pass<3;pass++){                 // several passes so one push can't shove you into another
+    let moved=false;
+    for(const sh of near){ const h=pushOut(nx,nz,PR,sh); if(h){ nx=h[0]; nz=h[1]; moved=true; } }
+    if(!moved) break;
   }
   return [nx,nz];
 }
+function isClear(x,z,feetY,skip){ for(const sh of solidsNear(x,z,feetY,skip)) if(pushOut(x,z,PR,sh)) return false; return true; }
 
 
 // ---------- vaulting / mantling ----------
-// Space while heading into something waist-high: hop over it (vault), or climb onto it
-// if the far side is blocked (mantle). Jumping at a ledge with Space held grabs and climbs it.
+// Space while heading into a waist-high object (drum, crate, canister, boulder): hop over it and
+// land well clear (vault), or climb onto it if the far side is blocked (mantle). Holding Space
+// mid-jump grabs the top of such an object. Plain terrain never vaults.
 const vault = {on:false,t:0,dur:.5,p0:new THREE.Vector3(),p1:new THREE.Vector3(),peak:0,kind:'',speed:0,dx:0,dz:0,cool:0};
+const VAULT_CLEAR=1.5;   // how far past the obstacle a vault carries you
 function findVault(dx,dz,maxRise){
   const px=player.pos.x,pz=player.pos.z,fy=player.pos.y;
   let best=null;
-  const consider=(cx,cz,r,top,thick,canStand)=>{
-    const ox=cx-px,oz=cz-pz, along=ox*dx+oz*dz, lat=Math.abs(ox*dz-oz*dx);
-    if(along<.05||along>r+1.05||lat>r+.2) return;
-    const rise=top-fy; if(rise<.3||rise>maxRise) return;
-    if(best&&along>=best.along) return;
-    best={along,top,cx,cz,thick,canStand};
+  const consider=(sh,canStand)=>{
+    if(sh.top===undefined) return;                         // walls, bunker, wreck, mast: not vaultable
+    const ox=sh.x-px,oz=sh.z-pz, along=ox*dx+oz*dz, lat=Math.abs(ox*dz-oz*dx);
+    const eA=extentAlong(sh,dx,dz), eL=extentAlong(sh,-dz,dx);
+    if(eA>1.3) return;                                     // too deep to hop
+    const gap=along-eA;                                    // distance to its near face
+    if(gap<-.15||gap>1.25||lat>eL+.15) return;
+    const rise=sh.top-fy; if(rise<.3||rise>maxRise) return;
+    if(best&&gap>=best.gap) return;
+    best={gap,along,eA,sh,canStand};
   };
-  for(const c of colliders) if(c.top!==undefined && c.r<1.25) consider(c.x,c.z,c.r,c.top,c.r,false);
-  for(const it of items){
-    if(it.held||!it.rest) continue;
-    const p=it.mesh.position, th=it.side?Math.max(it.r,it.hh):it.r;
-    consider(p.x,p.z,th,p.y+(it.side?it.r:it.hh),th,true);
+  for(const c of colliders) consider(c,false);
+  for(const it of items) if(!it.held&&it.rest&&it.shape) consider(it.shape,true);
+  if(!best) return null;                                   // plain ground never vaults
+  // walk the landing out from the far face; keep the furthest spot reachable without hitting anything
+  const far=best.along+best.eA;
+  let land=null;
+  for(let t=far+PR+.1; t<=far+VAULT_CLEAR+.01; t+=.2){
+    const x=px+dx*t, z=pz+dz*t, y=H(x,z);
+    if(y<-1.2 || y-fy>.8 || y-fy<-2.5 || slopeAt(x,z)>1.2 || !isClear(x,z,y,best.sh)) break;
+    land=[x,y,z];
   }
-  if(best){
-    const dist=best.along+best.thick+.6;
-    const lx=px+dx*dist, lz=pz+dz*dist, ly=Math.max(H(lx,lz),-1.7);
-    const [cx2,cz2]=moveCollide(lx,lz);
-    const clear = Math.hypot(cx2-lx,cz2-lz)<.05 && ly-fy<.9 && ly-fy>-2.5;
-    if(clear) return {p1:new THREE.Vector3(lx,ly,lz), peak:best.top+.15, kind:'vault'};
-    if(best.canStand) return {p1:new THREE.Vector3(best.cx,best.top,best.cz), peak:best.top+.12, kind:'mantle'};
-    return null;
-  }
-  for(const a of [.55,.85,1.15]){                       // a step/ledge in the ground itself
-    const h=H(px+dx*a,pz+dz*a), rise=h-fy;
-    if(rise<.6||rise>maxRise) continue;
-    const lx=px+dx*(a+.45), lz=pz+dz*(a+.45), lh=H(lx,lz);
-    if(Math.abs(slopeAt(lx,lz))>1.1 || lh-h>.5) return null;  // still a cliff beyond: no
-    const [cx2,cz2]=moveCollide(lx,lz);
-    if(Math.hypot(cx2-lx,cz2-lz)>.05) return null;
-    return {p1:new THREE.Vector3(lx,lh,lz), peak:lh+.1, kind:'mantle'};
-  }
+  if(land && Math.hypot(land[0]-px,land[2]-pz)>=far+PR+.25)
+    return {p1:new THREE.Vector3(land[0],land[1],land[2]), peak:best.sh.top+.25, kind:'vault'};
+  if(best.canStand) return {p1:new THREE.Vector3(best.sh.x,best.sh.top,best.sh.z), peak:best.sh.top+.12, kind:'mantle'};
   return null;
 }
 function startVault(v){
@@ -536,9 +584,9 @@ function startVault(v){
   vault.p0.copy(player.pos); vault.p1.copy(v.p1);
   const hx=v.p1.x-player.pos.x, hz=v.p1.z-player.pos.z, d=Math.hypot(hx,hz)||1;
   vault.dx=hx/d; vault.dz=hz/d;
-  vault.speed=Math.max(Math.hypot(player.vel.x,player.vel.z),2.5);
+  vault.speed=Math.max(Math.hypot(player.vel.x,player.vel.z),4.5);
   const rise=Math.max(0,v.peak-player.pos.y);
-  vault.dur = v.kind==='mantle' ? .42+rise*.22 : .34+d*.06+rise*.1;
+  vault.dur = v.kind==='mantle' ? .42+rise*.22 : .3+d*.075+rise*.08;
   player.vy=0;
 }
 function stepVault(dt){
@@ -557,7 +605,8 @@ function stepVault(dt){
   if(k>=1){
     vault.on=false; vault.cool=.2;
     p.copy(b); player.vy=0; player.ground=true;
-    const carry=vault.kind==='vault'?vault.speed*.9:0;
+    [p.x,p.z]=moveCollide(p.x,p.z,p.y);                  // never end up inside anything
+    const carry=vault.kind==='vault'?vault.speed*.95:0;
     player.vel.x=vault.dx*carry; player.vel.z=vault.dz*carry;
   }
 }
@@ -672,7 +721,7 @@ const HOLD = {
 };
 function holdOffset(it){ return new THREE.Vector3(...HOLD[it.kind].C); }
 function attach(it){
-  it.held=true; it.rest=false; it.vel.set(0,0,0); it.spin.set(0,0,0);
+  it.held=true; it.rest=false; it.shape=null; it.vel.set(0,0,0); it.spin.set(0,0,0);
   camera.attach(it.mesh);
 }
 function release(throwIt){
@@ -699,9 +748,23 @@ function updateItems(dt){
     it.vel.y -= GRAV*dt;
     m.position.addScaledVector(it.vel,dt);
     if(it.spin.lengthSq()>.01){ TQ.setFromEuler(TE.set(it.spin.x*dt,it.spin.y*dt,it.spin.z*dt)); m.quaternion.premultiply(TQ); }
-    for(const c of colliders){
-      const dx=m.position.x-c.x, dz=m.position.z-c.z, d=Math.hypot(dx,dz), mn=c.r+it.r;
-      if(d<mn && d>1e-4){ m.position.x=c.x+dx/d*mn; m.position.z=c.z+dz/d*mn; const vn=(it.vel.x*dx+it.vel.z*dz)/d; if(vn<0){it.vel.x-=1.5*vn*dx/d;it.vel.z-=1.5*vn*dz/d;} }
+    const bounce=(sh)=>{
+      if(sh.top!==undefined && m.position.y-it.r>sh.top) return;          // flying over it
+      const h=pushOut(m.position.x,m.position.z,it.r,sh); if(!h) return;
+      m.position.x=h[0]; m.position.z=h[1];
+      const vn=it.vel.x*h[2]+it.vel.z*h[3];
+      if(vn<0){ it.vel.x-=1.5*vn*h[2]; it.vel.z-=1.5*vn*h[3]; it.spin.multiplyScalar(.7); }
+    };
+    for(const c of colliders) if(Math.abs(c.x-m.position.x)<20&&Math.abs(c.z-m.position.z)<20) bounce(c);
+    for(const o of items){
+      if(o===it||o.held) continue;
+      if(o.rest&&o.shape){ bounce(o.shape); continue; }
+      const q=o.mesh.position, dx=m.position.x-q.x, dz=m.position.z-q.z, dy=m.position.y-q.y, d=Math.hypot(dx,dz), mn=it.r+o.r;
+      if(d<mn&&d>1e-4&&Math.abs(dy)<it.hh+o.hh){                          // two moving items: split the push, swap momentum
+        const nx=dx/d,nz=dz/d,pen=(mn-d)/2; m.position.x+=nx*pen; m.position.z+=nz*pen; q.x-=nx*pen; q.z-=nz*pen;
+        const rv=(it.vel.x-o.vel.x)*nx+(it.vel.z-o.vel.z)*nz;
+        if(rv<0){ const j=-1.3*rv/2; it.vel.x+=j*nx; it.vel.z+=j*nz; o.vel.x-=j*nx; o.vel.z-=j*nz; }
+      }
     }
     const g=H(m.position.x,m.position.z);
     const up=TMP.set(0,1,0).applyQuaternion(m.quaternion);
@@ -819,7 +882,7 @@ function update(dt){
       if(vaultHint) startVault(vaultHint);
       else { player.vy=JUMP; player.ground=false; }
     } else if(!player.ground && keys.Space && keys.KeyW && handsFree && !vault.cool && player.vy<3){
-      const v=findVault(fx,fz,1.15);                       // grab a ledge mid-jump
+      const v=findVault(fx,fz,1.15);                       // grab the top of an object mid-jump
       if(v) startVault(v);
     }
     if(!vault.on){
@@ -827,8 +890,8 @@ function update(dt){
       player.pos.y += player.vy*dt;
       let g = Math.max(H(nx,nz), -1.7);
       for(const it of items){ // stand on resting items
-        if(it.held||!it.rest) continue; const p=it.mesh.position, top=p.y+(it.side?it.r:it.hh);
-        if(Math.hypot(nx-p.x,nz-p.z)<(it.side?Math.max(it.r,it.hh):it.r)+.15 && player.pos.y>=top-.3) g=Math.max(g,top);
+        if(it.held||!it.rest||!it.shape) continue; const top=it.shape.top;
+        if(pushOut(player.pos.x,player.pos.z,.12,it.shape) && player.pos.y>=top-.3) g=Math.max(g,top);
       }
       if(player.pos.y<=g || (player.ground && player.vy<=0 && player.pos.y-g<.45)){
         player.pos.y=g; player.vy=0; player.ground=true;
@@ -911,7 +974,7 @@ new GLTFLoader().load('assets/gloves.gltf.json', gltf=>{
   goBtn.disabled=false; goBtn.textContent='Deploy';
 }, e=>{ if(e.total) goBtn.textContent=`Loading gloves… ${Math.round(e.loaded/e.total*100)}%`; },
 err=>{ console.error(err); goBtn.disabled=false; goBtn.textContent='Deploy (gloves failed to load)'; });
-window.__dbg={player,act_,items,hands,camera,act,vault,H,colliders,get hint(){return vaultHint},get aim(){return aimItem}};
+window.__dbg={player,act_,items,hands,camera,act,vault,H,colliders,pushOut,findVault,PR,get hint(){return vaultHint},get aim(){return aimItem}};
 }
 </script>
 <script>
