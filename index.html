@@ -397,7 +397,7 @@ let beacon;
 
 // ---------- grabbable items ----------
 const items=[];
-const matRust = new THREE.MeshStandardMaterial({color:'#9a6a48',roughness:.85,metalness:.35,map:texRock});
+const matRust = new THREE.MeshStandardMaterial({color:'#c08a60',roughness:.85,metalness:.35,map:texRock});
 const matHaz  = new THREE.MeshStandardMaterial({color:'#ffffff',roughness:.7,metalness:.25,map:texHaz});
 const texCan = texHaz.clone(); texCan.repeat.set(.5,1); texCan.needsUpdate=true;
 const matCan  = new THREE.MeshStandardMaterial({color:'#ffffff',roughness:.7,metalness:.25,map:texCan});
@@ -567,7 +567,13 @@ function stepVault(dt){
 // left/right and the fingers are curled in the vertex shader for grab poses.
 const hands = [];
 const vm = new THREE.Group(); camera.add(vm);
-const qBase = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI/2,Math.PI,0,'YXZ'));
+// canonical glove space: cuff at the origin, fingers down -y, palm facing inward (-side·x), thumb +z.
+// qBase turns that into view space: fingers forward (-z), thumb up.
+const qBase = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,0,1),Math.PI)
+  .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),Math.PI/2));
+// the source model holds each glove at a diagonal; these rows (measured from the mesh: long axis,
+// palm normal, thumb side) rotate the +x glove into canonical space. The -x glove is its mirror.
+const GLOVE_AXES = [[0.598,0.667,0.443],[-0.351,0.716,-0.604],[-0.7201,0.2057,0.6623]];
 function splitGloves(src){
   src.updateWorldMatrix(true,false);
   const g=src.geometry.clone(); g.applyMatrix4(src.matrixWorld); g.scale(.01,.01,.01);
@@ -585,22 +591,50 @@ function splitGloves(src){
       out.setAttribute(name,new THREE.BufferAttribute(arr,n,a.normalized));
     }
     out.setIndex(newIdx); out.computeBoundingBox();
-    const b=out.boundingBox, ox=(b.min.x+b.max.x)/2, oz=(b.min.z+b.max.z)/2;
-    out.translate(-ox,-b.max.y,-oz);                     // pivot at the wrist cuff
-    return {geo:out, side:ox>0?1:-1, len:b.max.y-b.min.y};
+    const side=out.boundingBox.min.x+out.boundingBox.max.x>0?1:-1;
+    const c=new THREE.Vector3(); const P=out.attributes.position;
+    for(let i=0;i<P.count;i++) c.add(new THREE.Vector3().fromBufferAttribute(P,i)); c.divideScalar(P.count);
+    out.translate(-c.x,-c.y,-c.z);
+    const m=GLOVE_AXES.map(r=>[r[0]*side,r[1],r[2]]);   // mirror the frame for the other glove
+    out.applyMatrix4(new THREE.Matrix4().set(m[0][0],m[0][1],m[0][2],0, m[1][0],m[1][1],m[1][2],0, m[2][0],m[2][1],m[2][2],0, 0,0,0,1));
+    out.computeBoundingBox();
+    const b=out.boundingBox, top=b.max.y, cuff=new THREE.Vector3(); let n=0;
+    for(let i=0;i<P.count;i++){ if(P.getY(i)>top-.02){ cuff.x+=P.getX(i); cuff.z+=P.getZ(i); n++; } }
+    out.translate(-cuff.x/n,-top,-cuff.z/n);              // pivot = centre of the cuff opening
+    return {geo:out, side, len:b.max.y-b.min.y};
   });
 }
 function makeHand({geo,side,len},baseMat){
   const mat=baseMat.clone();
-  const u={uCurl:{value:.15}, uKn:{value:-len*.52}, uLen:{value:len*.48}, uSgn:{value:-side}};
+  const u={uCurl:{value:.15}, uSgn:{value:-side}};
   mat.onBeforeCompile=sh=>{
     Object.assign(sh.uniforms,u);
-    const fn=`uniform float uCurl,uKn,uLen,uSgn;
-      mat2 curlRot(vec3 p){float d=max(0.,uKn-p.y);float a=uCurl*uSgn*1.75*clamp(d/uLen,0.,1.2);float c=cos(a),s=sin(a);return mat2(c,s,-s,c);}`;
+    // jointed curl in canonical glove space (u = distance from cuff, w = toward palm):
+    // each finger bends at knuckle, middle and tip joints; the thumb folds in across the palm.
+    // uCurl 1 = closed fist, <0 = fingers spread open.
+    const fn=`uniform float uCurl,uSgn;
+      const vec3 J=vec3(.132,.161,.181), JW=vec3(0.,.008,.015), JA=vec3(1.35,1.55,.95);
+      float thumbW(vec3 p){return smoothstep(.034,.05,p.z)*(1.-smoothstep(.14,.158,-p.y));}
+      vec2 rot2(vec2 v,vec2 piv,float a){vec2 d=v-piv;float c=cos(a),s=sin(a);return piv+vec2(d.x*c+d.y*s,-d.x*s+d.y*c);}
+      vec3 handP(vec3 p){
+        float t=thumbW(p), u=-p.y;
+        vec2 wu=vec2(p.x*uSgn,u);
+        for(int i=2;i>=0;i--){ float k=smoothstep(J[i]-.004,J[i]+.004,u)*(1.-t); wu=rot2(wu,vec2(JW[i],J[i]),uCurl*JA[i]*k); }
+        vec2 wz=rot2(vec2(wu.x,p.z),vec2(-.004,.036),uCurl*1.25*t);
+        wz=rot2(wz,vec2(.02,.03),uCurl*.5*t*smoothstep(.09,.12,u));   // thumb tip tucks further
+        return vec3(wz.x*uSgn,-wu.y,wz.y);
+      }
+      vec3 handN(vec3 n,vec3 p){
+        float t=thumbW(p), u=-p.y, a=0.;
+        for(int i=0;i<3;i++) a+=uCurl*JA[i]*smoothstep(J[i]-.004,J[i]+.004,u)*(1.-t);
+        vec2 wu=rot2(vec2(n.x*uSgn,-n.y),vec2(0.),a);
+        vec2 wz=rot2(vec2(wu.x,n.z),vec2(0.),uCurl*(1.25+.5*smoothstep(.09,.12,u))*t);
+        return vec3(wz.x*uSgn,-wu.y,wz.y);
+      }`;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>','#include <common>\n'+fn)
-      .replace('#include <beginnormal_vertex>','#include <beginnormal_vertex>\n{mat2 m=curlRot(position);objectNormal.xy=m*objectNormal.xy;\n#ifdef USE_TANGENT\nobjectTangent.xy=m*objectTangent.xy;\n#endif\n}')
-      .replace('#include <begin_vertex>','#include <begin_vertex>\n{mat2 m=curlRot(position);vec2 p=vec2(transformed.x,transformed.y-uKn);p=m*p;transformed.x=p.x;transformed.y=p.y+uKn;}');
+      .replace('#include <beginnormal_vertex>','#include <beginnormal_vertex>\nobjectNormal=handN(objectNormal,position);\n#ifdef USE_TANGENT\nobjectTangent=handN(objectTangent,position);\n#endif\n')
+      .replace('#include <begin_vertex>','#include <begin_vertex>\ntransformed=handP(transformed);');
   };
   mat.customProgramCacheKey=()=>'glove'+side;
   const mesh=new THREE.Mesh(geo,mat); mesh.quaternion.copy(qBase); mesh.frustumCulled=false;
@@ -626,7 +660,15 @@ function act(kind){
     if(s.state==='hold') release(true); else { s.state='clench'; s.t=0; }
   }
 }
-function holdOffset(it){ return new THREE.Vector3(0, it.hh>.4?-.52:-.3, -(.4+it.r)); }
+// held items sit low in view so the hands gripping them come up from below the screen
+// carry pose per item: C = item centre, g = grip point offset (side, height, toward camera), pitch of the hands
+const HOLD = {
+  drum:    {C:[0,-.6,-.86],  g:[.03,.14,.17], p:.9},
+  waste:   {C:[0,-.6,-.86],  g:[.03,.14,.17], p:.9},
+  crate:   {C:[0,-.38,-.8],  g:[.03,.02,.22],  p:.9},
+  canister:{C:[0,-.3,-.62],  g:[.02,0,.07],   p:1.1},
+};
+function holdOffset(it){ return new THREE.Vector3(...HOLD[it.kind].C); }
 function attach(it){
   it.held=true; it.rest=false; it.vel.set(0,0,0); it.spin.set(0,0,0);
   camera.attach(it.mesh);
@@ -647,7 +689,7 @@ function release(throwIt){
   }
   act_.t=0; act_.item=null;
 }
-const TMP=new THREE.Vector3(), TMP2=new THREE.Vector3(), TQ=new THREE.Quaternion(), TE=new THREE.Euler();
+const TMP=new THREE.Vector3(), TMP2=new THREE.Vector3(), TQ=new THREE.Quaternion(), TE=new THREE.Euler(0,0,0,'YXZ');
 function updateItems(dt){
   for(const it of items){
     if(it.held || it.rest) continue;
@@ -685,33 +727,42 @@ function updateHands(dt){
   swayX*=Math.pow(.004,dt); swayY*=Math.pow(.004,dt);
   const it=s.item;
   let rate=14;
+  const tanV=Math.tan(THREE.MathUtils.degToRad(camera.fov/2));
   for(const h of hands){
-    h.tPos.set(h.s*.21, -.27+breathe, -.37); h.tRot.set(-.38, -h.s*.14, h.s*.95); h.tCurl=.18;
-    if((keys.ShiftLeft||keys.ShiftRight)&&moving&&s.state==='idle'){ h.tPos.y-=.05; h.tRot.x-=.25; }
-    if(vault.on && s.state==='idle'){                     // plant both palms, then push off
+    const S=h.s;
+    // pose = where the palm goes (G), hand angle (pitch up / yaw / roll), finger curl
+    let G=[S*.21,-.27+breathe,-.45], R=[.5,-S*.1,S*.85]; h.tCurl=.2;
+    if((keys.ShiftLeft||keys.ShiftRight)&&moving&&s.state==='idle'){ G[1]-=.05; R[0]-=.15; }
+    if(vault.on && s.state==='idle'){                     // palms planted flat, then pushing off
       const k=vault.t/vault.dur;
-      if(k<.5){ h.tPos.set(h.s*.19,-.27,-.5); h.tRot.set(-1.05,-h.s*.12,h.s*1.5); h.tCurl=.05; }
-      else    { h.tPos.set(h.s*.25,-.4,-.3); h.tRot.set(-1.35,-h.s*.05,h.s*1.55); h.tCurl=.25; }
+      if(k<.5){ G=[S*.2,-.34,-.56]; R=[.1,-S*.08,S*1.5]; h.tCurl=0; }
+      else    { G=[S*.24,-.44,-.42]; R=[.05,0,S*1.55]; h.tCurl=.2; }
       rate=28;
     }
     if(s.state==='reach'){
-      const lp=camera.worldToLocal(it.mesh.position.clone()); lp.clampLength(0,.62);
-      h.tPos.set(lp.x+h.s*(it.r+.05), Math.max(lp.y,-.45), lp.z+.1); h.tRot.set(0,-h.s*.15,h.s*.25); h.tCurl=-.25; rate=22;
+      const lp=camera.worldToLocal(it.mesh.position.clone()); lp.clampLength(0,.6);
+      G=[lp.x+S*(it.r+.04), Math.min(lp.y,-.2), Math.min(lp.z,-.4)]; R=[.5,-S*.1,S*.25]; h.tCurl=-.35; rate=22;
     } else if(s.state==='pull'||s.state==='hold'){
-      const o=holdOffset(it), grip=it.r+.028;
-      h.tPos.set(o.x+h.s*grip, o.y+(it.hh>.4?.12:0)+(s.state==='hold'?Math.sin(player.bob)*.006:0), o.z+.085);
-      h.tRot.set(0,0,h.s*.1); h.tCurl=it.kind==='crate'?.55:.75;
+      const hp=HOLD[it.kind], o=hp.C;
+      G=[o[0]+S*(it.r+hp.g[0]), o[1]+hp.g[1]+(s.state==='hold'?Math.sin(player.bob)*.006:0), o[2]+hp.g[2]];
+      R=[hp.p, -S*.06, 0]; h.tCurl=s.state==='hold'||s.t>.08 ? 1 : .4;   // full grip
     } else if(s.state==='throw'){
-      h.tPos.set(h.s*.13, -.15, s.t<.12?-.62:-.5); h.tRot.set(-.1,-h.s*.1,h.s*.2); h.tCurl=-.2; rate=26;
+      G=[S*.14,-.22,s.t<.12?-.66:-.56]; R=[.8,-S*.1,S*.2]; h.tCurl=-.25; rate=26;
     } else if(s.state==='drop'){
-      h.tPos.set(h.s*.24,-.3,-.45); h.tRot.set(.1,0,h.s*.3); h.tCurl=-.15;
+      G=[S*.22,-.28,-.52]; R=[.7,0,S*.5]; h.tCurl=-.15;
     } else if(s.state==='clench'){
-      h.tPos.set(h.s*.17,-.2,-.42); h.tRot.set(0,-h.s*.1,h.s*.5); h.tCurl=s.t<.18?1.05:.2; rate=24;
+      G=[S*.16,-.21,-.46]; R=[1.0,-S*.1,S*.45]; h.tCurl=s.t<.2?1:.2; rate=24;
     }
+    // palm centre sits ~10 cm up the hand from the cuff: back the wrist off along the hand
+    TE.set(R[0],R[1],R[2],'YXZ'); const off=TMP.set(0,0,-.1).applyEuler(TE);
+    h.tPos.set(G[0]-off.x, G[1]-off.y, G[2]-off.z); h.tRot.set(R[0],R[1],R[2]);
     const k=1-Math.exp(-rate*dt);
     h.pos.lerp(h.tPos,k); h.rot.lerp(h.tRot,k); h.curl+=(h.tCurl-h.curl)*Math.min(1,k*1.2);
     h.grp.position.set(h.pos.x+bobX-swayX, h.pos.y+bobY+swayY, h.pos.z);
     h.grp.rotation.set(h.rot.x, h.rot.y, h.rot.z);
+    // hard rule: the open cuff (the group origin) always stays below the bottom of the screen
+    const gp=h.grp.position;
+    if(gp.z<-.005){ const lim=gp.z*tanV-.08; if(gp.y>lim) gp.y=lim; }
     h.u.uCurl.value=h.curl;
   }
   if(s.state==='reach' && s.t>.14){ s.state='pull'; s.t=0; attach(it); }
@@ -719,7 +770,7 @@ function updateHands(dt){
     const o=holdOffset(it), k=s.state==='pull'?1-Math.exp(-16*dt):1;
     o.x-=swayX; o.y+=swayY;
     it.mesh.position.lerp(o,k);
-    TQ.setFromEuler(TE.set(-player.pitch,0,0));          // stays upright in the world
+    TQ.setFromEuler(TE.set(-player.pitch,0,0,'YXZ'));          // stays upright in the world
     it.mesh.quaternion.slerp(TQ,k);
     if(s.state==='pull' && s.t>.22){ s.state='hold'; s.t=0; }
   }
