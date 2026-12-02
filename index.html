@@ -566,6 +566,7 @@ function stepVault(dt){
 // The GLB is one static mesh holding both gloves (no rig), so it is split into
 // left/right and the fingers are curled in the vertex shader for grab poses.
 const hands = [];
+const HAND_SCALE = 1.35;   // viewmodel glove size
 const vm = new THREE.Group(); camera.add(vm);
 // canonical glove space: cuff at the origin, fingers down -y, palm facing inward (-side·x), thumb +z.
 // qBase turns that into view space: fingers forward (-z), thumb up.
@@ -639,7 +640,7 @@ function makeHand({geo,side,len},baseMat){
   };
   mat.customProgramCacheKey=()=>'glove'+side;
   const mesh=new THREE.Mesh(geo,mat); mesh.quaternion.copy(qBase); mesh.frustumCulled=false;
-  const grp=new THREE.Group(); grp.rotation.order='YXZ'; grp.add(mesh);
+  const grp=new THREE.Group(); grp.rotation.order='YXZ'; grp.add(mesh); grp.scale.setScalar(HAND_SCALE);
   const s = side>0 ? -1 : 1;    // after qBase the original +x glove sits screen-left
   const h={grp,u,s,pos:new THREE.Vector3(s*.2,-.24,-.34),rot:new THREE.Vector3(0,0,s*.95),curl:.15,
            tPos:new THREE.Vector3(),tRot:new THREE.Vector3(),tCurl:.15};
@@ -742,10 +743,10 @@ function updateHands(dt){
     }
     if(s.state==='reach'){
       const lp=camera.worldToLocal(it.mesh.position.clone()); lp.clampLength(0,.6);
-      G=[lp.x+S*(it.r+.04), Math.min(lp.y,-.2), Math.min(lp.z,-.4)]; R=[.5,-S*.1,S*.25]; h.tCurl=-.35; rate=22;
+      G=[lp.x+S*(it.r+.055), Math.min(lp.y,-.2), Math.min(lp.z,-.4)]; R=[.5,-S*.1,S*.25]; h.tCurl=-.35; rate=22;
     } else if(s.state==='pull'||s.state==='hold'){
       const hp=HOLD[it.kind], o=hp.C;
-      G=[o[0]+S*(it.r+hp.g[0]), o[1]+hp.g[1]+(s.state==='hold'?Math.sin(player.bob)*.006:0), o[2]+hp.g[2]];
+      G=[o[0]+S*(it.r+hp.g[0]+.01), o[1]+hp.g[1]+(s.state==='hold'?Math.sin(player.bob)*.006:0), o[2]+hp.g[2]];
       R=[hp.p, -S*.06, 0]; h.tCurl=s.state==='hold'||s.t>.08 ? 1 : .4;   // full grip
     } else if(s.state==='throw'){
       G=[S*.14,-.22,s.t<.12?-.66:-.56]; R=[.8,-S*.1,S*.2]; h.tCurl=-.25; rate=26;
@@ -755,7 +756,7 @@ function updateHands(dt){
       G=[S*.16,-.21,-.46]; R=[1.0,-S*.1,S*.45]; h.tCurl=s.t<.2?1:.2; rate=24;
     }
     // palm centre sits ~10 cm up the hand from the cuff: back the wrist off along the hand
-    TE.set(R[0],R[1],R[2],'YXZ'); const off=TMP.set(0,0,-.1).applyEuler(TE);
+    TE.set(R[0],R[1],R[2],'YXZ'); const off=TMP.set(0,0,-.1*HAND_SCALE).applyEuler(TE);
     h.tPos.set(G[0]-off.x, G[1]-off.y, G[2]-off.z); h.tRot.set(R[0],R[1],R[2]);
     const k=1-Math.exp(-rate*dt);
     h.pos.lerp(h.tPos,k); h.rot.lerp(h.tRot,k); h.curl+=(h.tCurl-h.curl)*Math.min(1,k*1.2);
@@ -763,7 +764,7 @@ function updateHands(dt){
     h.grp.rotation.set(h.rot.x, h.rot.y, h.rot.z);
     // hard rule: the open cuff (the group origin) always stays below the bottom of the screen
     const gp=h.grp.position;
-    if(gp.z<-.005){ const lim=gp.z*tanV-.08; if(gp.y>lim) gp.y=lim; }
+    if(gp.z<-.005){ const lim=gp.z*tanV-.08*HAND_SCALE; if(gp.y>lim) gp.y=lim; }
     h.u.uCurl.value=h.curl;
   }
   if(s.state==='reach' && s.t>.14){ s.state='pull'; s.t=0; attach(it); }
