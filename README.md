@@ -7,7 +7,8 @@ Play: https://sefrenethofficial.github.io/Atomic-Rehab/
 ## Current build
 - FPS movement: walk, sprint, jump, crouch, slope-limited climbing, wading
 - Vaulting over waist-high objects (drums, crates, boulders) and climbing onto them
-- Desert Eagle (CS2 model): pick it up at the landing; hip fire, aim, reload, recoil, muzzle flash, gunshot sound; shots knock items around and kick up dust, sparks and spray
+- You start in the cabin of the beached trawler (framed pictures on the walls), walk out on deck and down the gangway to the beach
+- Desert Eagle (CS2 model): pick it up off the cabin table; hip fire, aim, reload, recoil, muzzle flash, gunshot sound; shots knock items around and kick up dust, sparks and spray
 - Player model (CS:CZ Urban) loaded and following the player with code-driven bone posing; hidden for now
 - Island terrain with procedural sand / steppe / rock textures a giant hill climbing from the south beach up to a large rolling plain (cliffs on the other coasts), and a rusting trawler run aground at the landing
 - Wind-animated grass streamed in chunks around the player

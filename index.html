@@ -50,7 +50,7 @@ kbd{font:600 13px/1 "IBM Plex Sans",sans-serif;background:rgba(255,255,255,.1);b
   <div class="card">
     <h1>Vozrozhdeniya</h1>
     <p class="sub">Aral Sea · Recovery operation</p>
-    <p>You've been landed on the island's south beach. Somewhere inland lies buried nuclear waste and weaponry nobody was meant to find. Grab the Desert Eagle at the landing, then climb the hill.</p>
+    <p>You come to in the cabin of a rusting trawler run aground on the island's south beach. Somewhere inland lies buried nuclear waste and weaponry nobody was meant to find. Take the Desert Eagle off the table, get down the gangway, then climb the hill.</p>
     <button id="go" disabled>Loading…</button>
     <div class="keys">
       <span><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></span><span>Move</span>
@@ -69,7 +69,7 @@ kbd{font:600 13px/1 "IBM Plex Sans",sans-serif;background:rgba(255,255,255,.1);b
   </div>
 </div>
 <div id="cross" hidden></div>
-<div class="hud" id="obj" hidden>Objective: <b>climb the hill and explore the plain</b></div>
+<div class="hud" id="obj" hidden>Objective: <b id="objt">get off the ship</b></div>
 <div class="hud" id="hdg" hidden></div>
 <div class="hud" id="stat" hidden></div>
 <div class="hud" id="prompt" hidden></div>
@@ -455,7 +455,15 @@ function rockSurface(sh,x,z){
   return h?h.point.y:-Infinity;
 }
 // ---------- beached ship: a rusting Soviet fishing trawler, run aground like the Aral fleet ----------
-const shipMeshes=[];
+const shipMeshes=[], walkables=[];
+let shipRef=null, shipDeckMin=1e9, shipStart=null, gunSpot=null, gunSpotYaw=0;
+// height of the walkable ship surface (deck, cabin floor, gangway) straight below, searching from a little above feetY
+const _wr=new THREE.Raycaster();
+function walkSurface(x,z,feetY){
+  _wr.set(_o.set(x,feetY+.5,z),_down); _wr.far=4;
+  const h=_wr.intersectObjects(walkables,false)[0];
+  return h?h.point.y:-Infinity;
+}
 {
   // hull: rust-streaked dark paint over red antifouling (u runs along the hull, v keel→deck edge)
   const texHull = canvasTex(1024,(g,S)=>{
@@ -494,11 +502,15 @@ const shipMeshes=[];
   const deckEdgeY=t=> D + 1.3*Math.pow(sstep(.55,1,t),2) + .3*(1-sstep(0,.18,t));
   const sect=(t,s)=>Math.pow(s, .32+.5*sstep(.55,1,t));     // U midships → V toward the bow
   const hullPt=(t,s,side)=>new THREE.Vector3(-L/2+t*L, keelY(t)+(deckEdgeY(t)-keelY(t))*s, side*halfBeam(t)*sect(t,s));
-  const NL=56, M=12, pos=[], uv=[], idx=[];
+  const deckY=t=>deckEdgeY(t)-.95;                            // deck sits below the bulwark top
+  const GAP0=-3.75, GAP1=-1.25;                                // gangway opening in the port (−z) bulwark
+  const gapF=x=>sstep(GAP0-.35,GAP0+.05,x)*(1-sstep(GAP1-.05,GAP1+.35,x));
+  const NL=72, M=12, pos=[], uv=[], idx=[];
   for(let i=0;i<=NL;i++){
     const t=i/NL;
     for(let j=0;j<=2*M;j++){
-      const side=j<M?-1:1, sv=Math.abs(j-M)/M, q=hullPt(t,sv,side===0?1:side);
+      const side=j<M?-1:1, sv=Math.abs(j-M)/M; let q=hullPt(t,sv,side);
+      if(side<0){ const g=gapF(-L/2+t*L); if(g>0){ const sd=(deckY(t)+.03-keelY(t))/(deckEdgeY(t)-keelY(t)); if(sv>sd) q=hullPt(t,sd+(sv-sd)*(1-g),side); } }
       if(j===M) q.z=0;
       pos.push(q.x,q.y,q.z); uv.push(t*L/10, sv);
     }
@@ -516,31 +528,89 @@ const shipMeshes=[];
     const g=new THREE.ShapeGeometry(new THREE.Shape(sp)); g.rotateY(-Math.PI/2); g.translate(-L/2,0,0);
     ship.add(new THREE.Mesh(g,matHull)); }
   // deck, sunk below the bulwark top
-  const deckY=t=>deckEdgeY(t)-.95;
+  let deckMesh;
   { const dp=[],di=[];
     for(let i=0;i<=NL;i++){ const t=i/NL, y=deckY(t), sv=Math.max(0,(y-keelY(t))/(deckEdgeY(t)-keelY(t))), w=halfBeam(t)*sect(t,sv)*.98;
       dp.push(-L/2+t*L,y,-w, -L/2+t*L,y,w); }
     for(let i=0;i<NL;i++){ const a=i*2; di.push(a,a+1,a+2, a+1,a+3,a+2); }
     const g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.Float32BufferAttribute(dp,3));
     g.setAttribute('uv',new THREE.Float32BufferAttribute(dp.map((v,k)=>k%3===0?v*.25:k%3===2?v*.25:0).filter((_,k)=>k%3!==1),2));
-    g.setIndex(di); g.computeVertexNormals(); ship.add(new THREE.Mesh(g,matDeck)); }
+    g.setIndex(di); g.computeVertexNormals(); deckMesh=new THREE.Mesh(g,matDeck); ship.add(deckMesh); }
 
   const at=(x)=>(x+L/2)/L;                                    // x → t
   const box=(w,h,d,mat,x,y,z,ry=0)=>{ const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat); m.position.set(x,y,z); m.rotation.y=ry; ship.add(m); return m; };
   const cyl=(r0,r1,h,mat,x,y,z,rx=0,rz=0,seg=12)=>{ const m=new THREE.Mesh(new THREE.CylinderGeometry(r0,r1,h,seg),mat); m.position.set(x,y,z); m.rotation.set(rx,0,rz); ship.add(m); return m; };
 
-  // wheelhouse (two tiers) with dark window bands, funnel aft of it
+  // wheelhouse: the lower tier is a cabin you can walk into (walls, door gap, ceiling); bridge above
   const dy=deckY(at(-8));
-  box(6.2,2.8,5.6,matPaint,-8.2,dy+1.4,0);
+  const CB={x0:-11.3,x1:-5.1,z:2.8,h:2.8,th:.14,door0:-1.65,door1:-.65};   // cabin bounds (local)
+  box(CB.th,CB.h,CB.z*2,matPaint,CB.x0+CB.th/2,dy+CB.h/2,0);                 // back wall
+  for(const zz of [-1,1]) box(CB.x1-CB.x0,CB.h,CB.th,matPaint,(CB.x0+CB.x1)/2,dy+CB.h/2,zz*(CB.z-CB.th/2));
+  box(CB.th,CB.h,CB.door0+CB.z,matPaint,CB.x1-CB.th/2,dy+CB.h/2,(-CB.z+CB.door0)/2);  // front wall, either side of the door
+  box(CB.th,CB.h,CB.z-CB.door1,matPaint,CB.x1-CB.th/2,dy+CB.h/2,(CB.door1+CB.z)/2);
+  box(CB.th,CB.h-2.05,CB.door1-CB.door0,matPaint,CB.x1-CB.th/2,dy+2.05+(CB.h-2.05)/2,(CB.door0+CB.door1)/2);  // over the door
+  for(const zz of [CB.door0,CB.door1]) box(.2,2.05,.07,matDark,CB.x1-.07,dy+1.02,zz);                         // door frame
+  box(CB.x1-CB.x0,.14,CB.z*2,matPaint,(CB.x0+CB.x1)/2,dy+CB.h+.07,0);         // ceiling
+  // inside lining: faded sea-green cabin paint, scuffed low down, a few rust spots
+  const texCabin=canvasTex(512,(g,S)=>{ const r=mulberry32(31); const lg=g.createLinearGradient(0,0,0,S); lg.addColorStop(0,'#a9bcb2'); lg.addColorStop(.72,'#9fb3a8'); lg.addColorStop(.74,'#55625a'); lg.addColorStop(1,'#4d5851');
+    g.fillStyle=lg; g.fillRect(0,0,S,S);
+    for(let i=0;i<900;i++){ g.fillStyle=`rgba(${70+r()*40|0},${80+r()*30|0},${72+r()*30|0},${r()*.12})`; g.fillRect(r()*S,r()*S,2+r()*14,1+r()*6); }
+    for(let i=0;i<26;i++){ g.fillStyle=`rgba(${120+r()*40|0},${70+r()*20|0},40,${.15+r()*.3})`; g.beginPath(); g.ellipse(r()*S,r()*S,2+r()*7,2+r()*5,0,0,7); g.fill(); }
+    g.fillStyle='rgba(40,46,42,.5)'; for(let k=1;k<4;k++) g.fillRect(k*S/4,0,2,S*.72);                     // panel seams
+  });
+  const matCabin=new THREE.MeshStandardMaterial({map:texCabin,roughness:.9});
+  const lin=.02, ix0=CB.x0+CB.th, ix1=CB.x1-CB.th, iz=CB.z-CB.th;
+  box(lin,CB.h,iz*2,matCabin,ix0+lin/2,dy+CB.h/2,0);
+  for(const zz of [-1,1]) box(ix1-ix0,CB.h,lin,matCabin,(ix0+ix1)/2,dy+CB.h/2,zz*(iz-lin/2));
+  box(lin,CB.h,CB.door0+iz,matCabin,ix1-lin/2,dy+CB.h/2,(-iz+CB.door0)/2);
+  box(lin,CB.h,iz-CB.door1,matCabin,ix1-lin/2,dy+CB.h/2,(CB.door1+iz)/2);
+  box(lin,CB.h-2.05,CB.door1-CB.door0,matCabin,ix1-lin/2,dy+2.05+(CB.h-2.05)/2,(CB.door0+CB.door1)/2);
+  box(ix1-ix0,lin,iz*2,new THREE.MeshStandardMaterial({color:'#c9cfc6',roughness:.95}),(ix0+ix1)/2,dy+CB.h-lin/2,0);
   box(4.6,2.3,4.6,matPaint,-8.6,dy+3.95,0);
   box(4.8,.18,4.8,matSteel,-8.6,dy+5.18,0);                   // roof
   box(.06,.75,3.9,matDark,-6.27,dy+4.25,0);                    // front windows
   for(const zz of [-2.31,2.31]) box(3.6,.7,.06,matDark,-8.6,dy+4.25,zz);
-  for(const zz of [-2.81,2.81]) for(const xx of [-10.3,-8.2,-6.1]) box(.7,.8,.06,matDark,xx,dy+1.9,zz);  // portlights
-  box(.06,1.9,.95,matDark,-5.07,dy+.95,1.2);                   // door
-  { const ring=new THREE.Mesh(new THREE.TorusGeometry(.33,.08,8,20),matRed); ring.position.set(-5.05,dy+1.9,-1.1); ring.rotation.y=Math.PI/2; ship.add(ring);
+  const matDay=new THREE.MeshBasicMaterial({color:'#d9e4df'});                 // daylight in the windows, seen from inside
+  for(const zz of [-1,1]) for(const xx of [-10.3,-8.2,-6.1]){ box(.7,.8,.06,matDark,xx,dy+1.9,zz*2.81); box(.62,.72,.02,matDay,xx,dy+1.9,zz*2.715); }
+  { const ring=new THREE.Mesh(new THREE.TorusGeometry(.33,.08,8,20),matRed); ring.position.set(-5.02,dy+1.75,1.4); ring.rotation.y=Math.PI/2; ship.add(ring);
     for(let k=0;k<4;k++){ const w=new THREE.Mesh(new THREE.TorusGeometry(.33,.085,8,4,Math.PI/8),matWhite); w.position.copy(ring.position); w.rotation.set(0,Math.PI/2,k*Math.PI/2); ship.add(w); } }
-  cyl(.75,.85,3.6,matPaint,-11.9,dy+4.3,0,0,.14); cyl(.77,.77,.55,matDark,-12.15,dy+6.0,0,0,.14);  // funnel, black top band
+  // ---- cabin interior: plank floor, table (the Desert Eagle waits on it), bunk, locker, lamp ----
+  const texPlank=canvasTex(256,(g,S)=>{ const r=mulberry32(12); for(let i=0;i<8;i++){ const k=.75+r()*.2; g.fillStyle=`rgb(${120*k|0},${86*k|0},${56*k|0})`; g.fillRect(0,i*S/8,S,S/8); g.fillStyle='rgba(30,20,12,.7)'; g.fillRect(0,i*S/8,S,2);
+    for(let j=0;j<40;j++){ g.fillStyle=`rgba(60,40,25,${r()*.25})`; g.fillRect(r()*S,i*S/8+r()*S/8,20+r()*60,1); } } });
+  texPlank.repeat.set(2,2);
+  const matWood=new THREE.MeshStandardMaterial({map:texPlank,roughness:.85});
+  const floor=box(CB.x1-CB.x0-.3,.04,CB.z*2-.3,matWood,(CB.x0+CB.x1)/2,dy+.02,0);
+  const TB={x:-9.9,z:-1.7};                                                     // table
+  box(1.3,.06,.85,matWood,TB.x,dy+.78,TB.z); for(const a of [-1,1]) for(const b of [-1,1]) box(.06,.76,.06,matWood,TB.x+a*.58,dy+.38,TB.z+b*.36);
+  box(.45,.05,.45,matWood,TB.x+.95,dy+.46,TB.z+.1); box(.45,.5,.05,matWood,TB.x+1.16,dy+.72,TB.z+.1);   // chair
+  box(2.1,.4,.95,matSteel,-8.0,dy+.2,2.2); box(2.0,.16,.85,new THREE.MeshStandardMaterial({color:'#6b6f5a',roughness:1}),-8.0,dy+.48,2.2);  // bunk
+  box(.7,1.9,.55,matSteel,-6.0,dy+.95,2.35);                                     // locker
+  cyl(.05,.05,.35,matDark,-8.2,dy+2.62,0); const bulb=new THREE.Mesh(new THREE.SphereGeometry(.09,10,8),new THREE.MeshBasicMaterial({color:'#ffe3a8'})); bulb.position.set(-8.2,dy+2.42,0); ship.add(bulb);
+  const lamp=new THREE.PointLight('#ffd49a',3.2,9,1.4); lamp.position.set(-8.2,dy+2.3,0); ship.add(lamp);
+  // ---- framed pictures ----
+  const texLoad=new THREE.TextureLoader();
+  const frameMat=new THREE.MeshStandardMaterial({color:'#3a2a1c',roughness:.6,metalness:.1});
+  const picture=(file,w,h,x,y,z,ry,pixel)=>{
+    const t=texLoad.load('assets/'+file); t.colorSpace=THREE.SRGBColorSpace; t.anisotropy=MAXANISO;
+    if(pixel){ t.magFilter=THREE.NearestFilter; t.minFilter=THREE.NearestFilter; t.generateMipmaps=false; }
+    const g=new THREE.Group(); g.position.set(x,y,z); g.rotation.y=ry;
+    const back=new THREE.Mesh(new THREE.BoxGeometry(w+.1,h+.1,.04),frameMat); g.add(back);
+    const pic=new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshStandardMaterial({map:t,roughness:.7})); pic.position.z=.022; g.add(pic);
+    ship.add(g); return g;
+  };
+  const plaque=(text,x,y,z,ry)=>{
+    const t=canvasTex(512,(g,S)=>{ g.fillStyle='#b8954f'; g.fillRect(0,0,S,S); g.strokeStyle='#6d5527'; g.lineWidth=14; g.strokeRect(8,8,S-16,S-16);
+      g.fillStyle='#2a1f10'; g.font='italic 600 64px Georgia, serif'; g.textAlign='center'; g.textBaseline='middle'; g.fillText(text,S/2,S/2); });
+    t.repeat.set(1,.24); t.offset.set(0,.38); t.wrapS=t.wrapT=THREE.ClampToEdgeWrapping;
+    const m=new THREE.Mesh(new THREE.BoxGeometry(.5,.12,.015),[frameMat,frameMat,frameMat,frameMat,new THREE.MeshStandardMaterial({map:t,roughness:.4,metalness:.5}),frameMat]);
+    m.position.set(x,y,z); m.rotation.y=ry; ship.add(m);
+  };
+  const BW=CB.x0+CB.th+.05, FW=CB.x1-CB.th-.05;               // inner faces of the back and front walls
+  picture('pic_fish.png',.55,.55,BW,dy+1.62,0,Math.PI/2,true); plaque('My beloved fiseh',BW+.005,dy+1.2,0,Math.PI/2);
+  picture('pic_awesome.jpg',.52,.52,BW,dy+1.62,-1.55,Math.PI/2);
+  picture('pic_patrick.jpg',.48,.52,BW,dy+1.62,1.55,Math.PI/2);
+  picture('pic_motorist.jpg',.62,.88,FW,dy+1.5,1.45,-Math.PI/2);
+  cyl(.75,.85,6,matPaint,-12.6,dy+3,0,0,.1); cyl(.77,.77,.55,matDark,-12.88,dy+5.75,0,0,.1);  // funnel on the deck behind the cabin, black top band
   // foremast with crossbar, derrick boom and rigging; winch on the foredeck
   const fy=deckY(at(5));
   cyl(.16,.2,9,matSteel,5,fy+4.5,0);
@@ -555,11 +625,14 @@ const shipMeshes=[];
   box(2.4,.6,2.4,matSteel,1.5,deckY(at(1.5))+.3,0);            // hatch
   // railings along the deck edge
   for(const side of [-1,1]) for(let x=-13.8;x<=13.2;x+=1.35){
-    const t=at(x), y=deckEdgeY(t), z=side*halfBeam(t)*.99; if(halfBeam(t)<.4) continue;
+    const t=at(x), y=deckEdgeY(t), z=side*halfBeam(t)*.99; if(halfBeam(t)<.4||(side<0&&x>GAP0-.5&&x<GAP1+.5)) continue;
     cyl(.035,.035,1.0,matSteel,x,y+.5,z,0,0,5);
   }
-  for(const side of [-1,1]){ const pts=[]; for(let x=-13.8;x<=13.2;x+=.9){ const t=at(x); if(halfBeam(t)<.4) continue; pts.push(new THREE.Vector3(x,deckEdgeY(t)+1.0,side*halfBeam(t)*.99)); }
-    ship.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts),60,.04,5),matSteel)); }
+  for(const side of [-1,1]){ const runs=[[]];
+    for(let x=-13.8;x<=13.2;x+=.45){ const t=at(x); if(halfBeam(t)<.4) continue;
+      if(side<0&&x>GAP0-.5&&x<GAP1+.5){ if(runs[runs.length-1].length) runs.push([]); continue; }
+      runs[runs.length-1].push(new THREE.Vector3(x,deckEdgeY(t)+1.0,side*halfBeam(t)*.99)); }
+    for(const pts of runs) if(pts.length>1) ship.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts),pts.length*2,.04,5),matSteel)); }
   // portholes and hawse pipes on the hull
   const porthole=(t,sv,side,r,mat)=>{ const q=hullPt(t,sv,side), q2=hullPt(t,sv+.02,side), q3=hullPt(t+.01,sv,side);
     const n=new THREE.Vector3().crossVectors(new THREE.Vector3().subVectors(q3,q),new THREE.Vector3().subVectors(q2,q)).normalize(); if(n.z*side<0) n.negate();
@@ -572,16 +645,53 @@ const shipMeshes=[];
   const sx=CX+30, sz=spawnZ+9, yaw=1.05;
   ship.quaternion.setFromEuler(new THREE.Euler(.0,yaw,0,'YXZ'))
     .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,0,1),.055))
-    .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),.2));
+    .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),-.11));   // listing to port
   ship.position.set(sx,0,sz); ship.updateMatrixWorld(true);
   let sink=1e9; const v=new THREE.Vector3(), P=hullGeo.attributes.position;
   for(let i=0;i<P.count;i++){ v.fromBufferAttribute(P,i).applyMatrix4(hull.matrixWorld); sink=Math.min(sink,v.y-Math.max(H(v.x,v.z),-6)); }
   ship.position.y=-sink-.9; ship.updateMatrixWorld(true);       // bottom ~0.9 m into the sand / seabed
-  scene.add(ship);
+  scene.add(ship); shipRef=ship;
   // collision: outline of every part of the hull that sits above the ground
   const foot=[];
   for(let i=0;i<P.count;i++){ v.fromBufferAttribute(P,i).applyMatrix4(hull.matrixWorld); if(v.y>H(v.x,v.z)+.05) foot.push([v.x,v.z]); }
   colliders.push(polyShape(convexHull(foot),undefined,{ship:true}));
+
+  // --- on board: walkable deck + cabin floor, bulwarks / cabin walls / fittings as deck-level solids ---
+  const Wp=(x,y,z)=>new THREE.Vector3(x,y,z).applyMatrix4(ship.matrixWorld);
+  const deckW=t=>{ const sv=Math.max(0,(deckY(t)-keelY(t))/(deckEdgeY(t)-keelY(t))); return halfBeam(t)*sect(t,sv)*.98; };
+  shipDeckMin=1e9; { const DP=deckMesh.geometry.attributes.position; for(let i=0;i<DP.count;i++){ v.fromBufferAttribute(DP,i).applyMatrix4(deckMesh.matrixWorld); shipDeckMin=Math.min(shipDeckMin,v.y); } }
+  walkables.push(deckMesh,floor);
+  const seg=(ax,az,bx,bz,th=.1,top)=>{ const a=Wp(ax,deckY(at(ax))+.5,az), b=Wp(bx,deckY(at(bx))+.5,bz), dx=b.x-a.x, dz=b.z-a.z, len=Math.hypot(dx,dz);
+    if(len<.01) return; colliders.push(Object.assign(boxShape((a.x+b.x)/2,(a.z+b.z)/2,len/2+th*.5,th,Math.atan2(-dz,dx),top),{deck:true})); };
+  // bulwarks round the deck (with the gangway gap on the port side)
+  for(const side of [-1,1]){ let px=null,pz=null;
+    for(let x=-L/2+.05;x<=L/2-.4;x+=.75){ const t=at(x), z=side*deckW(t);
+      if(px!==null && !(side<0 && x>GAP0+.15 && px<GAP1-.15)) seg(px,pz,x,z,.1);
+      px=x; pz=z; }
+    seg(px,pz,L/2-.2,0,.1); }
+  seg(-L/2+.08,-deckW(0),-L/2+.08,deckW(0),.1);                                   // transom
+  // cabin walls (door gap in the front wall), fittings
+  seg(CB.x0,-CB.z,CB.x0,CB.z,.12); seg(CB.x0,-CB.z,CB.x1,-CB.z,.12); seg(CB.x0,CB.z,CB.x1,CB.z,.12);
+  seg(CB.x1,-CB.z,CB.x1,CB.door0,.12); seg(CB.x1,CB.door1,CB.x1,CB.z,.12);
+  const lbox=(x,z,hx,hz,h)=>{ const c=Wp(x,deckY(at(x)),z); colliders.push(Object.assign(boxShape(c.x,c.z,hx,hz,yaw,h===undefined?undefined:c.y+h),{deck:true})); };
+  lbox(TB.x,TB.z,.68,.45,.8); lbox(-8.0,2.2,1.07,.5,.66); lbox(-6.0,2.35,.37,.3); lbox(9,0,.82,.62); lbox(1.5,0,1.22,1.22,.62);
+  { const c=Wp(-12.35,dy,0); colliders.push({k:'c',x:c.x,z:c.z,r:.9,deck:true}); const m=Wp(5,fy,0); colliders.push({k:'c',x:m.x,z:m.z,r:.3,deck:true}); }
+
+  // --- gangway: a plank from the gap in the bulwark down to the sand ---
+  { const gx=(GAP0+GAP1)/2, gt=at(gx), A=Wp(gx,deckY(gt)+.02,-deckW(gt)), O=Wp(gx,deckY(gt)+.02,-deckW(gt)-1);
+    const dir=new THREE.Vector3(O.x-A.x,0,O.z-A.z).normalize();
+    let B=null; for(let d=2.5;d<12;d+=.25){ const bx=A.x+dir.x*d, bz=A.z+dir.z*d, by=H(bx,bz); if((A.y-by)/d<.62){ B=new THREE.Vector3(bx,by+.04,bz); break; } }
+    if(!B){ B=A.clone().addScaledVector(dir,8); B.y=H(B.x,B.z)+.04; }
+    const len=A.distanceTo(B), plank=new THREE.Mesh(new THREE.BoxGeometry(1.15,.08,len),matWood);
+    plank.position.copy(A).add(B).multiplyScalar(.5); plank.lookAt(B); plank.translateY(-.04);
+    plank.castShadow=plank.receiveShadow=true; scene.add(plank); plank.updateMatrixWorld(true); shipMeshes.push(plank); walkables.push(plank);
+    for(let k=1;k<len/.45;k++){ const cl=new THREE.Mesh(new THREE.BoxGeometry(1.1,.04,.05),matSteel); cl.position.set(0,.05,-len/2+k*.45); plank.add(cl); }   // cleats
+  }
+  // --- you start in the cabin, facing the pictures; the gun waits on the table ---
+  const s0=Wp(-8.4,dy+1,.7), f0=Wp(-9.4,dy+1,.7);
+  shipStart={x:s0.x,z:s0.z,yaw:Math.atan2(-(f0.x-s0.x),-(f0.z-s0.z))};
+  shipStart.y=walkSurface(s0.x,s0.z,s0.y-.4);
+  gunSpot=Wp(TB.x+.05,dy+.84,TB.z+.05); gunSpotYaw=yaw+.5;
 }
 
 // ---------- grabbable items ----------
@@ -608,10 +718,11 @@ function settle(it){ // snap upright or on its side, sitting on the ground, clea
   m.quaternion.setFromEuler(new THREE.Euler(0,it.yaw,it.side?Math.PI/2:0,'YXZ'));
   for(let pass=0;pass<3;pass++){
     const rad=it.side?Math.max(it.r,it.hh):it.r;
-    for(const c of colliders){ const h=pushOut(m.position.x,m.position.z,rad,c); if(h){ m.position.x=h[0]; m.position.z=h[1]; } }
+    const ab=m.position.y>shipDeckMin-.3;
+    for(const c of colliders){ if(c.ship&&ab||c.deck&&!ab) continue; const h=pushOut(m.position.x,m.position.z,rad,c); if(h){ m.position.x=h[0]; m.position.z=h[1]; } }
     for(const o of items){ if(o===it||o.held||!o.rest||!o.shape) continue; const h=pushOut(m.position.x,m.position.z,rad,o.shape); if(h){ m.position.x=h[0]; m.position.z=h[1]; } }
   }
-  m.position.y = H(m.position.x,m.position.z) + (it.side?it.r:it.hh) - .02;
+  m.position.y = floorAt(m.position.x,m.position.z,m.position.y) + (it.side?it.r:it.hh) - .02;
   it.shape = itemShape(it);
 }
 // footprint of a resting item: upright cylinder = circle, crate = box, lying cylinder = box along its axis
@@ -632,7 +743,7 @@ for(let i=0;i<10;i++){ const a=rand()*6.28,r=3+rand()*14; const x=CX+Math.cos(a)
 for(let i=0;i<6;i++){ const x=CX-10+rand()*20, z=spawnZ-8-rand()*10; addItem('crate',x,z,false); }
 
 // ---------- player ----------
-const player = {pos:new THREE.Vector3(CX,H(CX,spawnZ),spawnZ), vel:new THREE.Vector3(), vy:0, ground:true, yaw:0, pitch:-.05, eye:1.7, bob:0};
+const player = {pos:new THREE.Vector3(shipStart.x,shipStart.y,shipStart.z), vel:new THREE.Vector3(), vy:0, ground:true, yaw:shipStart.yaw, pitch:-.05, eye:1.7, bob:0};
 const keys = {};
 const WALK=4.6, SPRINT=8.5, CROUCH=2.2, GRAV=22, JUMP=7.2, STAND=1.7, CROUCHH=1.0;
 
@@ -687,7 +798,10 @@ const PR=.35;   // player radius
 // solid things near a point: static colliders + resting items the player isn't standing on
 function solidsNear(x,z,feetY,skip){
   const out=[];
-  for(const c of colliders){ const r=(c.br||c.r||c.hx||1)+2; if(Math.abs(c.x-x)<r+20&&Math.abs(c.z-z)<r+20&&!(c.rock&&feetY>c.top-.05)) out.push(c); }
+  const aboard=feetY>shipDeckMin-.6;
+  for(const c of colliders){
+    if(c.ship&&aboard || c.deck&&!aboard) continue;      // hull outline blocks you from the beach; bulwarks/walls only matter on board
+    const r=(c.br||c.r||c.hx||1)+2; if(Math.abs(c.x-x)<r+20&&Math.abs(c.z-z)<r+20&&!(c.rock&&feetY>c.top-.05)) out.push(c); }
   for(const it of items){
     if(it.held||!it.rest||!it.shape||it.shape===skip) continue;
     if(feetY > it.shape.top-.3 || it.mesh.position.y-feetY > 1.6) continue;   // standing on it / far above
@@ -713,8 +827,9 @@ function moveCollide(nx,nz,feetY=player.pos.y,skip=null){
   return [nx,nz];
 }
 // highest walkable surface under a point: terrain, the top of a rock, the top of a resting item
+function floorAt(x,z,feetY){ return Math.max(H(x,z),-1.7,walkSurface(x,z,feetY)); }
 function groundAt(x,z,feetY){
-  let g=Math.max(H(x,z),-1.7);
+  let g=floorAt(x,z,feetY);
   for(const c of colliders){
     if(!c.rock||Math.abs(c.x-x)>c.br+.5||Math.abs(c.z-z)>c.br+.5) continue;
     const y=rockSurface(c,x,z); if(y>g && y-feetY<STEP) g=y;
@@ -755,7 +870,7 @@ function findVault(dx,dz,maxRise){
   const far=best.along+best.eA;
   let land=null;
   for(let t=far+PR+.1; t<=far+VAULT_CLEAR+.01; t+=.2){
-    const x=px+dx*t, z=pz+dz*t, y=H(x,z);
+    const x=px+dx*t, z=pz+dz*t, y=floorAt(x,z,fy+.9);
     if(y<-1.2 || y-fy>.8 || y-fy<-2.5 || slopeAt(x,z)>1.2 || !isClear(x,z,y,best.sh)) break;
     land=[x,y,z];
   }
@@ -911,10 +1026,9 @@ function setupGun(gltf){
   };
   weapon.model=make(); weapon.model.scale.setScalar(HAND_SCALE); gunRoot.add(weapon.model);
   muzzle.position.copy(GUN_MUZZLE).sub(GUN_GRIP).applyAxisAngle(new THREE.Vector3(0,1,0),Math.PI).multiplyScalar(HAND_SCALE).add(new THREE.Vector3(0,0,-.03));
-  // the pickup: lying on its side on the sand at the landing
+  // the pickup: lying on its side on the cabin table
   pickupGun=make(); pickupGun.scale.setScalar(1.15);
-  const px=CX+2.2, pz=spawnZ-3.2;
-  pickupGun.position.set(px,H(px,pz)+.03,pz); pickupGun.rotation.set(0,.6,Math.PI/2,'YXZ');
+  pickupGun.position.copy(gunSpot); pickupGun.rotation.set(0,gunSpotYaw,Math.PI/2,'YXZ');
   pickupGun.traverse(o=>{ if(o.isMesh) o.castShadow=true; });
   scene.add(pickupGun);
 }
@@ -951,8 +1065,8 @@ function updateGun(dt,ox,oy){
   gunRoot.visible=true;
   if(w.reloadT>0){ w.reloadT-=dt; if(w.reloadT<=0){ const n=Math.min(MAG-w.mag,w.reserve); w.mag+=n; w.reserve-=n; w.reloadT=0; } }
   const hs=Math.hypot(player.vel.x,player.vel.z), sprint=(keys.ShiftLeft||keys.ShiftRight)&&hs>WALK&&player.ground;
-  let P=[.21,-.29,-.5], Rr=[-.1,.38,-.12];      // angled in toward the crosshair so its side profile shows
-  if(w.aim){ P=[.1,-.25,-.5]; Rr=[-.04,.16,-.05]; }
+  let P=[.2,-.3,-.5], Rr=[0,0,0];                 // barrel straight down the view direction
+  if(w.aim){ P=[.09,-.26,-.5]; Rr=[0,0,0]; }
   if(sprint){ P=[.15,-.4,-.46]; Rr=[-.45,.55,.25]; }
   if(vault.on){ P=[.16,-.5,-.45]; Rr=[-.6,.2,.3]; }
   if(w.reloadT>0){ const k=Math.sin(Math.PI*(1-w.reloadT/RELOAD_TIME)); P=[.13,-.38-.05*k,-.46]; Rr=[.35*k,.25*k,.75*k]; }
@@ -1081,7 +1195,7 @@ function updatePlayerBody(dt){
 
 // grab state machine
 const act_ = {state:'idle', t:0, item:null};
-const ray = new THREE.Raycaster(); ray.far = 2.7;
+const ray = new THREE.Raycaster(); ray.far = 3;
 let aimItem = null;
 function act(kind){
   const s=act_;
@@ -1140,7 +1254,8 @@ function updateItems(dt){
       const vn=it.vel.x*h[2]+it.vel.z*h[3];
       if(vn<0){ it.vel.x-=1.5*vn*h[2]; it.vel.z-=1.5*vn*h[3]; it.spin.multiplyScalar(.7); }
     };
-    for(const c of colliders) if(Math.abs(c.x-m.position.x)<20&&Math.abs(c.z-m.position.z)<20) bounce(c);
+    const ab=m.position.y>shipDeckMin-.3;
+    for(const c of colliders) if(!(c.ship&&ab||c.deck&&!ab)&&Math.abs(c.x-m.position.x)<20&&Math.abs(c.z-m.position.z)<20) bounce(c);
     for(const o of items){
       if(o===it||o.held) continue;
       if(o.rest&&o.shape){ bounce(o.shape); continue; }
@@ -1151,7 +1266,7 @@ function updateItems(dt){
         if(rv<0){ const j=-1.3*rv/2; it.vel.x+=j*nx; it.vel.z+=j*nz; o.vel.x-=j*nx; o.vel.z-=j*nz; }
       }
     }
-    const g=H(m.position.x,m.position.z);
+    const g=floorAt(m.position.x,m.position.z,m.position.y);
     const up=TMP.set(0,1,0).applyQuaternion(m.quaternion);
     const side=Math.abs(up.y)<.6, off=side?it.r:it.hh;
     if(m.position.y-off<=g){
@@ -1256,19 +1371,19 @@ function update(dt){
   else {
     let speed = crouch?CROUCH:sprint?SPRINT:WALK;
     if(act_.item && act_.item.mass>2) speed*=.72;
-    const px=player.pos.x, pz=player.pos.z, g0=H(px,pz);
-    if(il){
+    const px=player.pos.x, pz=player.pos.z, g0=H(px,pz), onTerrain=player.pos.y-g0<.8;   // not on the ship's deck
+    if(il && onTerrain){
       const rise = (H(px+wx*.6,pz+wz*.6)-g0)/.6;
       if(rise>0) speed *= 1 - Math.min(rise/1.35,1)*.6;
       if(rise>1.35 && player.ground){ wx=wz=0; }
     }
-    if(g0 < -.1) speed *= Math.max(.35, 1+g0*.35);
+    if(onTerrain && g0 < -.1) speed *= Math.max(.35, 1+g0*.35);
 
     const tx=wx*speed, tz=wz*speed, k=Math.min(1,(player.ground?11:2.5)*dt);
     player.vel.x += (tx-player.vel.x)*k; player.vel.z += (tz-player.vel.z)*k;
 
     let nx = px + player.vel.x*dt, nz = pz + player.vel.z*dt;
-    if(H(nx,nz) < -1.7){ nx=px; nz=pz; player.vel.x*=.2; player.vel.z*=.2; }
+    if(onTerrain && H(nx,nz) < -1.7){ nx=px; nz=pz; player.vel.x*=.2; player.vel.z*=.2; }
     [nx,nz] = moveCollide(nx,nz);
     player.pos.x=nx; player.pos.z=nz;
 
@@ -1319,7 +1434,7 @@ function update(dt){
 }
 
 const DIRS=['N','NE','E','SE','S','SW','W','NW'];
-let hudT=0, lastPrompt='';
+let hudT=0, lastPrompt='', leftShip=false;
 function hud(dt){
   $('cross').classList.toggle('on',!!aimItem);
   const pr=$('prompt');
@@ -1329,6 +1444,7 @@ function hud(dt){
   const deg = ((-player.yaw*180/Math.PI)%360+360)%360;
   $('hdg').textContent = `${Math.round(deg).toString().padStart(3,'0')}° ${DIRS[Math.round(deg/45)%8]}`;
   $('stat').textContent = `ALT ${Math.max(0,player.pos.y).toFixed(0)} m`;
+  if(!leftShip && player.ground && player.pos.y-H(player.pos.x,player.pos.z)<.15){ leftShip=true; $('objt').textContent='climb the hill and explore the plain'; }
   const am=$('ammo'); am.hidden=!weapon.owned;
   if(weapon.owned) am.innerHTML = weapon.reloadT>0 ? `<i>Reloading…</i>${weapon.mag}<small>/ ${weapon.reserve}</small>` : `${weapon.mag}<small>/ ${weapon.reserve}</small>${weapon.equipped?'':'<i>Q to draw</i>'}`;
 }
@@ -1375,7 +1491,7 @@ let toLoad=3;
 function loaded(){ if(--toLoad===0){ goBtn.disabled=false; goBtn.textContent='Deploy'; } else goBtn.textContent=`Loading… ${3-toLoad}/3`; }
 new GLTFLoader().load('assets/deagle.gltf.json', g=>{ setupGun(g); loaded(); }, undefined, err=>{ console.error(err); loaded(); });
 new GLTFLoader().load('assets/urban.gltf.json', g=>{ setupPlayerModel(g); loaded(); }, undefined, err=>{ console.error(err); loaded(); });
-window.__dbg={player,act_,items,hands,camera,act,weapon,get body(){return playerBody},tryFire,pickUpGun,gunRoot,toggleWeapon,startReload,get pickup(){return pickupGun},vault,H,colliders,pushOut,findVault,PR,rockSurface,moveCollide,solidsNear,groundAt,get hint(){return vaultHint},get aim(){return aimItem}};
+window.__dbg={get ship(){return shipRef},walkSurface,get shipStart(){return shipStart},get deckMin(){return shipDeckMin},player,act_,items,hands,camera,act,weapon,get body(){return playerBody},tryFire,pickUpGun,gunRoot,toggleWeapon,startReload,get pickup(){return pickupGun},vault,H,colliders,pushOut,findVault,PR,rockSurface,moveCollide,solidsNear,groundAt,get hint(){return vaultHint},get aim(){return aimItem}};
 }
 </script>
 <script>
