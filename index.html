@@ -1002,6 +1002,7 @@ function makeHand({geo,side,len},baseMat){
 const weapon={owned:false,equipped:false,model:null,blend:0,aim:false,mag:7,reserve:28,cool:0,reloadT:0,kick:0,
   pos:new THREE.Vector3(.16,-.9,-.48), rot:new THREE.Vector3(-.8,0,0)};
 const MAG=7, RELOAD_TIME=1.45;
+const AIM_POSE=[0,-.18,-.42];
 const gunRoot=new THREE.Group(); gunRoot.rotation.order='YXZ'; vm.add(gunRoot); gunRoot.visible=false;
 const GUN_GRIP=new THREE.Vector3(0,-.015,-.03), GUN_MUZZLE=new THREE.Vector3(0,.093,.229);    // model space
 // palm targets in gun space (metres before HAND_SCALE) + hand angles relative to the gun
@@ -1066,7 +1067,7 @@ function updateGun(dt,ox,oy){
   if(w.reloadT>0){ w.reloadT-=dt; if(w.reloadT<=0){ const n=Math.min(MAG-w.mag,w.reserve); w.mag+=n; w.reserve-=n; w.reloadT=0; } }
   const hs=Math.hypot(player.vel.x,player.vel.z), sprint=(keys.ShiftLeft||keys.ShiftRight)&&hs>WALK&&player.ground;
   let P=[.2,-.3,-.5], Rr=[0,0,0];                 // barrel straight down the view direction
-  if(w.aim){ P=[.09,-.26,-.5]; Rr=[0,0,0]; }
+  if(w.aim){ P=AIM_POSE.slice(); Rr=[0,0,0]; }                    // centred in front of your eye, sights on the crosshair
   if(sprint){ P=[.15,-.4,-.46]; Rr=[-.45,.55,.25]; }
   if(vault.on){ P=[.16,-.5,-.45]; Rr=[-.6,.2,.3]; }
   if(w.reloadT>0){ const k=Math.sin(Math.PI*(1-w.reloadT/RELOAD_TIME)); P=[.13,-.38-.05*k,-.46]; Rr=[.35*k,.25*k,.75*k]; }
@@ -1491,7 +1492,7 @@ let toLoad=3;
 function loaded(){ if(--toLoad===0){ goBtn.disabled=false; goBtn.textContent='Deploy'; } else goBtn.textContent=`Loading… ${3-toLoad}/3`; }
 new GLTFLoader().load('assets/deagle.gltf.json', g=>{ setupGun(g); loaded(); }, undefined, err=>{ console.error(err); loaded(); });
 new GLTFLoader().load('assets/urban.gltf.json', g=>{ setupPlayerModel(g); loaded(); }, undefined, err=>{ console.error(err); loaded(); });
-window.__dbg={get ship(){return shipRef},walkSurface,get shipStart(){return shipStart},get deckMin(){return shipDeckMin},player,act_,items,hands,camera,act,weapon,get body(){return playerBody},tryFire,pickUpGun,gunRoot,toggleWeapon,startReload,get pickup(){return pickupGun},vault,H,colliders,pushOut,findVault,PR,rockSurface,moveCollide,solidsNear,groundAt,get hint(){return vaultHint},get aim(){return aimItem}};
+window.__dbg={get AIM(){return AIM_POSE},muzzle,get ship(){return shipRef},walkSurface,get shipStart(){return shipStart},get deckMin(){return shipDeckMin},player,act_,items,hands,camera,act,weapon,get body(){return playerBody},tryFire,pickUpGun,gunRoot,toggleWeapon,startReload,get pickup(){return pickupGun},vault,H,colliders,pushOut,findVault,PR,rockSurface,moveCollide,solidsNear,groundAt,get hint(){return vaultHint},get aim(){return aimItem}};
 }
 </script>
 <script>
